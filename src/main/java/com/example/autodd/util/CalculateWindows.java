@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.example.autodd.mapper.CustomerMapper;
 import com.example.autodd.result.NodeState;
 import com.example.autodd.test.Customer;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import javax.annotation.Resource;
@@ -11,6 +12,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+@Slf4j
 @Component
 public class CalculateWindows {
     @Resource
@@ -20,15 +22,19 @@ public class CalculateWindows {
         //获取计算窗口内的客户数据，以时间，批次过滤
         Date windowBegin = new Date(nowDate.getTime() - TimeUnit.SECONDS.toMillis(statWindowSec));
         NodeState ns = new NodeState();
+        log.debug("[CalculateWindows] 查询窗口统计，batchId={}, nowDate={}, windowBegin={}", batchId, nowDate, windowBegin);
         List<Customer> customers = customerMapper.selectList(
                 new QueryWrapper<Customer>()
                         .eq("batch_id", batchId)
                         .gt("begin_time", windowBegin)   // 大于 windowBegin
+                        .lt("begin_time", nowDate)
                         .orderByAsc("begin_time")        // 按 begin_time 升序排序
         );
         if (customers == null || customers.isEmpty()) {
+            log.debug("[CalculateWindows] 窗口内无客户数据");
             return ns;
         }
+        log.debug("[CalculateWindows] 窗口内客户总数={}", customers.size());
         int total = customers.size();//拨打总数
         int connectNum=0, transferNum=0;//接通数，触发转人工数
         int callingNum=0;//正在拨打的数量
@@ -83,7 +89,17 @@ public class CalculateWindows {
         ns.setTotal(total);
         ns.setConnectNum(connectNum);
         ns.setTransferNum(transferNum);
+        log.info("[CalculateWindows] 窗口统计完成，batchId={}, 总数={}, 接通={}, 转人工={}, 当前并发={}, 人工通话中={}, 平均接通率={}, 平均转人工率={}",
+                batchId, total, connectNum, transferNum, callingNum, talkingNum, ns.avgConnectRote, ns.avgTransferRote);
         return ns;
     }
-
+    public Date getBatchDate(long batchId) {
+        Customer customer = customerMapper.selectOne(
+                new QueryWrapper<Customer>()
+                        .eq("batch_id", batchId)
+                        .orderByAsc("begin_time")
+                        .last("limit 1"));
+        Date nowDate = customer != null ? customer.getBeginTime() : null;
+        return nowDate;
+    }
 }

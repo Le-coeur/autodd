@@ -1,75 +1,83 @@
 package com.example.autodd.api;
 
+import com.example.autodd.common.ApiResult;
 import com.example.autodd.config.CustomerConfig;
 import com.example.autodd.config.TaskConfig;
 import com.example.autodd.control.CalculateController;
+import com.example.autodd.dto.AdjustConcurrencyRequest;
 import com.example.autodd.result.CalculateResult;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
+import javax.validation.Valid;
 import java.time.Instant;
-import java.util.HashMap;
-import java.util.Map;
 
+@Slf4j
 @RestController
 @RequestMapping("/api/calculate")
 public class CalculateAPI {
+
     @Autowired
     private CalculateController calculateController;
 
     @PostMapping("/adjust")
-    public Map<String, Object> adjustConcurrency(@RequestBody Map<String, Object> request) {
+    public ApiResult<CalculateResult> adjustConcurrency(@Valid @RequestBody AdjustConcurrencyRequest request) {
+        log.info("[CalculateAPI] 收到 /adjust 请求");
 
+        // Map DTO to TaskConfig
         TaskConfig tc = new TaskConfig();
-        tc.setMinConcurrency(((Number) request.getOrDefault("minConcurrency", 0)).intValue());
-        tc.setMaxConcurrencyCap(((Number) request.getOrDefault("maxConcurrencyCap", 0)).intValue());
-        tc.setInitConcurrency(((Number) request.getOrDefault("initConcurrency", 0)).intValue());
-        tc.setControlPeriodSec(((Number) request.getOrDefault("controlPeriodSec", 0)).intValue());
-        tc.setStatWindowSec(((Number) request.getOrDefault("statWindowSec", 0)).intValue());
-        tc.setAgents(((Number) request.getOrDefault("agents", 0)).intValue());
-        tc.setReserveAgents(((Number) request.getOrDefault("reserveAgents", 0)).intValue());
-        tc.setAlpha(((Number) request.getOrDefault("alpha", 0)).doubleValue());
-        tc.setK(((Number) request.getOrDefault("K", 0)).doubleValue());
-        tc.setColdStartThreshold(((Number) request.getOrDefault("coldStartThreshold", 0)).intValue());
-        tc.setAlpha(((Number) request.getOrDefault("alpha", 0)).intValue());
-        tc.setRounds(((Number) request.getOrDefault("rounds", 0)).intValue());
-        tc.setBeforeConcurrency(((Number) request.getOrDefault("initConcurrency", 0)).intValue());
+        tc.setMinConcurrency(request.getMinConcurrency());
+        tc.setMaxConcurrencyCap(request.getMaxConcurrencyCap());
+        tc.setInitConcurrency(request.getInitConcurrency());
+        tc.setControlPeriodSec(request.getControlPeriodSec());
+        tc.setStatWindowSec(request.getStatWindowSec());
+        tc.setAgents(request.getAgents());
+        tc.setReserveAgents(request.getReserveAgents());
+        tc.setAlpha(request.getAlpha());
+        tc.setK(request.getK());
+        tc.setRounds(request.getRounds());
+        tc.setBeforeConcurrency(request.getInitConcurrency());
 
+        // Map DTO to CustomerConfig
         long seconds = Instant.now().getEpochSecond();
         CustomerConfig cc = new CustomerConfig();
-        cc.setBatchId(seconds);
-        cc.setConnectRoteMin(((Number) request.getOrDefault("connectRoteMin", 0.0)).doubleValue());
-        cc.setConnectRoteMax(((Number) request.getOrDefault("connectRoteMax", 0.0)).doubleValue());
-        cc.setTransferRoteMin(((Number) request.getOrDefault("transferRoteMin", 0.0)).doubleValue());
-        cc.setTransferRoteMax(((Number) request.getOrDefault("transferRoteMax", 0.0)).doubleValue());
-        cc.setRingTimeMin(((Number) request.getOrDefault("ringTimeMin", 0.0)).doubleValue());
-        cc.setRingTimeMax(((Number) request.getOrDefault("ringTimeMax", 0.0)).doubleValue());
-        cc.setRobotTimeMin(((Number) request.getOrDefault("robotTimeMin", 0.0)).doubleValue());
-        cc.setRobotTimeMax(((Number) request.getOrDefault("robotTimeMax", 0.0)).doubleValue());
-        cc.setQueueTimeMin(((Number) request.getOrDefault("queueTimeMin", 0.0)).doubleValue());
-        cc.setQueueTimeMax(((Number) request.getOrDefault("queueTimeMax", 0.0)).doubleValue());
-        cc.setTalkTimeMin(((Number) request.getOrDefault("talkTimeMin", 0.0)).doubleValue());
-        cc.setTalkTimeMax(((Number) request.getOrDefault("talkTimeMax", 0.0)).doubleValue());
+        if (request.getBatchId() != null) {
+            cc.setBatchId(request.getBatchId());
+            cc.setNewBatchId(false);
+        } else {
+            cc.setBatchId(seconds);
+            cc.setNewBatchId(true);
+        }
+        cc.setConnectRoteMin(request.getConnectRoteMin());
+        cc.setConnectRoteMax(request.getConnectRoteMax());
+        cc.setTransferRoteMin(request.getTransferRoteMin());
+        cc.setTransferRoteMax(request.getTransferRoteMax());
+        cc.setRingTimeMin(request.getRingTimeMin());
+        cc.setRingTimeMax(request.getRingTimeMax());
+        cc.setRobotTimeMin(request.getRobotTimeMin());
+        cc.setRobotTimeMax(request.getRobotTimeMax());
+        cc.setQueueTimeMin(request.getQueueTimeMin());
+        cc.setQueueTimeMax(request.getQueueTimeMax());
+        cc.setTalkTimeMin(request.getTalkTimeMin());
+        cc.setTalkTimeMax(request.getTalkTimeMax());
 
         // 调用计算方法
         CalculateResult calculateResult = calculateController.adjustConcurrency(tc, cc);
-        Map<String, Object> response = new HashMap<>();
-        response.put("result", calculateResult.result);
-        response.put("logs", calculateResult.logs);
 
-        return response;
+        log.info("[CalculateAPI] /adjust 响应完成，批次={}, 总轮数={}, 并发结果={}",
+                cc.getBatchId(), calculateResult.getRounds(), calculateResult.getResult());
+        // 将返回的 logs 也打印到日志系统
+        int idx = 0;
+        for (String roundLog : calculateResult.getLogs()) {
+            for (String line : roundLog.split("\n")) {
+                if (!line.trim().isEmpty()) {
+                    log.info("[ResponseLog][Round{}] {}", idx, line);
+                }
+            }
+            idx++;
+        }
+
+        return ApiResult.success(calculateResult);
     }
-
-//    @GetMapping("/taskConfig")
-//    public TaskConfig getTaskConfig() {
-//        return new TaskConfig();
-//    }
-
-//    @PostMapping("/config")
-//    public TaskConfig setTaskConfig(@RequestBody TaskConfig tc) {
-//        OutboundConcurrencyController.setConfig(tc);
-//        Map<String, Object> response = new HashMap<>();
-//        response.put("success", true);
-//        return response;
-//    }
 }

@@ -18,4 +18,6 @@ public class CustomerConfig {
     public double talkTimeMax;            // 坐席通话时间范围-最大
 
     public  long batchId; //批次id
+
+    public boolean newBatchId; //数据集使用标识
 }

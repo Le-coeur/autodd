@@ -6,6 +6,7 @@ import com.example.autodd.result.CalculateResult;
 import com.example.autodd.result.NodeState;
 import com.example.autodd.util.CalculateWindows;
 import com.example.autodd.util.CreateNewCustomer;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import javax.annotation.Resource;
@@ -20,6 +21,7 @@ import java.util.Date;
  * 2. 用可用坐席能力除以需求，得到理论并发
  * 3. 应用延迟折减、平滑限幅、保护机制，得到最终目标总并发
  */
+@Slf4j
 @Component
 public class CalculateController {
 
@@ -34,8 +36,16 @@ public class CalculateController {
      */
     public CalculateResult adjustConcurrency(TaskConfig tc, CustomerConfig cc) {
         CalculateResult cr = new CalculateResult();
-        Date nowDate = new Date();//启动初始时间
+        Date nowDate;
+        if(cc.newBatchId){//是新数据，产生当前时间
+            nowDate = new Date();//启动初始时间
+        }else{
+            //使用旧数据，数据库找到最早的时间
+            nowDate = calculateWindows.getBatchDate(cc.batchId);
+        }
+
         SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
+        log.info("[adjustConcurrency] 任务开始，批次={}, 总轮数={}, 初始并发={}", cc.batchId, tc.rounds, tc.initConcurrency);
 
         for (int i = 0; i < tc.rounds; ++i) {
             long millisToAdd = Math.round(tc.controlPeriodSec * i * 1000.0);
@@ -44,6 +54,7 @@ public class CalculateController {
             int finalConcurrency = 0;//计算的最终并发
 
             StringBuilder logs = new StringBuilder();
+            log.info("[adjustConcurrency] 第 {} 轮开始，窗口时间={}", i, formatted);
             if(i==0){
                 //第一轮启动，使用冷启动策略下，初始并发数外呼
                 logs.append("========== 任务开始 ==========\n");
@@ -51,7 +62,10 @@ public class CalculateController {
                 logs.append("当前时间=").append(formatted).append("\n");
                 logs.append(String.format("任务初始，冷启动策略执行中，使用初始并发=%d\n", tc.initConcurrency));
                 finalConcurrency=tc.initConcurrency;
-                createNewCustomer.createCu(cc, tc.initConcurrency, windowDate);
+                if(cc.newBatchId){//新数据集
+                    createNewCustomer.createCu(cc, tc.initConcurrency, windowDate);
+                }
+                log.info("[adjustConcurrency] 第 0 轮冷启动，使用初始并发={}, 批次={}", tc.initConcurrency, cc.batchId);
             }else if(tc.controlPeriodSec * i < tc.statWindowSec){
                 //当前轮次属于冷启动策略下，任务执行时间小于统计窗口，继续使用初始并发外呼
                 logs.append(String.format("========== 第 %d 轮决策开始 ==========\n", i));
@@ -76,7 +90,11 @@ public class CalculateController {
                 int newCallNum = tc.initConcurrency-ns.currentConcurrency;
                 logs.append(String.format("本轮新发起外呼数量=%d\n", newCallNum));
                 //没有达到设置的并发，新增外呼
-                createNewCustomer.createCu(cc, newCallNum, windowDate);
+                if(cc.newBatchId){//新数据集
+                    createNewCustomer.createCu(cc, newCallNum, windowDate);
+                }
+                log.info("[adjustConcurrency] 第 {} 轮冷启动延续，并发={}, 新外呼={}, 窗口客户总数={}",
+                        i, finalConcurrency, newCallNum, ns.total);
             }else{
                 logs.append(String.format("========== 第 %d 轮决策开始 ==========\n", i));
                 logs.append("当前时间=").append(formatted).append("\n");
@@ -137,9 +155,9 @@ public class CalculateController {
                 logs.append(String.format("Step5 理论目标范围限制[%d, %d]后 = %.2f\n",
                         tc.minConcurrency, tc.maxConcurrencyCap, targetConcurrency));
 
-                // ===== Step 7: 平滑调整 =====
-                double upStep = tc.beforeConcurrency * 0.1;
-                double downStep = tc.beforeConcurrency * 0.2;
+                // ===== Step 7: application.properties平滑调整 =====
+                double upStep = Math.max(tc.beforeConcurrency * 0.1, 1.0);
+                double downStep = Math.max(tc.beforeConcurrency * 0.2, 1.0);
                 double newConcurrency;
                 if (targetConcurrency > tc.beforeConcurrency) {
                     newConcurrency = tc.beforeConcurrency + Math.min(targetConcurrency - tc.beforeConcurrency, upStep);
@@ -188,22 +206,35 @@ public class CalculateController {
                     logs.append("  并发<1，兜底为1\n");
                     newConcurrency = 1;
                 }
+                newConcurrency = Math.max(tc.minConcurrency, newConcurrency);
                 finalConcurrency = (int) Math.round(newConcurrency);
                 int newCallNum = finalConcurrency-ns.currentConcurrency;
                 if(newCallNum>0){
                     logs.append(String.format("本轮新发起外呼数量=%d\n", newCallNum));
                     //没有达到设置的并发，新增外呼
-                    createNewCustomer.createCu(cc, newCallNum, windowDate);
+                    if(cc.newBatchId){//新数据集
+                        createNewCustomer.createCu(cc, newCallNum, windowDate);
+                    }
                 }else {
                     logs.append("无新发起外呼\n");
                 }
                 logs.append(String.format("========== 第 %d 决策结果: 目标总并发 = %d ==========\n", i, finalConcurrency));
                 tc.setBeforeConcurrency(finalConcurrency);
+                log.info("[adjustConcurrency] 第 {} 轮自动调度完成，最终并发={}, 新外呼={}, demandRate={}, targetConcurrency={}",
+                        i, finalConcurrency, Math.max(newCallNum, 0), String.format("%.4f", demandRate), String.format("%.2f", targetConcurrency));
             }
             cr.rounds++;
             cr.result.add(finalConcurrency);
             cr.logs.add(logs.toString());
+            // 将本轮收集的 logs 也输出到日志系统
+            String logContent = logs.toString();
+            for (String line : logContent.split("\n")) {
+                if (!line.trim().isEmpty()) {
+                    log.info("[RoundLog] {}", line);
+                }
+            }
         }
+        log.info("[adjustConcurrency] 任务结束，总轮数={}, 并发结果={}", cr.rounds, cr.result);
         return cr;
     }
 

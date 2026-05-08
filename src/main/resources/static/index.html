@@ -82,6 +82,11 @@
                 talkTimeMax: parseFloat(document.getElementById("talkTimeMax").value)
             };
 
+            const batchIdVal = document.getElementById("batchId").value;
+            if (batchIdVal && batchIdVal.trim() !== "") {
+                requestData.batchId = parseInt(batchIdVal);
+            }
+
             try {
                 const response = await fetch("/api/calculate/adjust", {
                     method: "POST",
@@ -91,11 +96,15 @@
                 const result = await response.json();
                 const output = document.getElementById("result");
                 let text = "";
-                if (result.result && Array.isArray(result.result)) {
-                    text += "Results: " + result.result.join(", ") + "\n\n";
-                }
-                if (result.logs && Array.isArray(result.logs)) {
-                    text += result.logs.join("\n\n");
+                if (result.code === 200 && result.data) {
+                    if (result.data.result && Array.isArray(result.data.result)) {
+                        text += "Results: " + result.data.result.join(", ") + "\n\n";
+                    }
+                    if (result.data.logs && Array.isArray(result.data.logs)) {
+                        text += result.data.logs.join("\n\n");
+                    }
+                } else {
+                    text += "Error [" + (result.code || "unknown") + "]: " + (result.message || "Unknown error");
                 }
                 output.innerText = text;
             } catch (e) {
@@ -186,6 +195,10 @@
                                 <div class="range-row">
                                     <label for="rounds">执行轮次</label>
                                     <input type="number" id="rounds" required>
+                                </div>
+                                <div class="range-row">
+                                    <label for="batchId">复用批次Id</label>
+                                    <input type="number" id="batchId">
                                 </div>
                             </div>
                         </div>

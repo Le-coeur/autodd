@@ -3,6 +3,7 @@ package com.example.autodd.util;
 import com.example.autodd.config.CustomerConfig;
 import com.example.autodd.mapper.CustomerMapper;
 import com.example.autodd.test.Customer;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import javax.annotation.Resource;
@@ -11,6 +12,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+@Slf4j
 @Component
 public class CreateNewCustomer {
     @Resource
@@ -27,12 +29,14 @@ public class CreateNewCustomer {
         if(num<=0){
             return ;
         }
+        log.info("[CreateNewCustomer] 开始创建客户，批次={}, 数量={}, 时间={}", cc.batchId, num, nowDate);
         double value = num * RandomUtil.nextDouble(cc.connectRoteMin, cc.connectRoteMax);
         int connectNum = (int) Math.round(value);//>=0.5向上取整，已接通客户（机器人通话挂断用户、转人工排队挂断用户、转人工挂断用户）
         int ringHangupNum = num-connectNum;//振铃时挂断用户
         value = connectNum * RandomUtil.nextDouble(cc.transferRoteMin, cc.transferRoteMax);
         int transferNum = (int) Math.round(value);//>=0.5向上取整，转人工客户（包含转人工排队挂断用户、转人工挂断用户）
         int robotHangUpNum = connectNum - transferNum;//机器人通话挂断用户
+        log.debug("[CreateNewCustomer] 客户拆分，振铃挂断={}, 机器人挂断={}, 转人工={}", ringHangupNum, robotHangUpNum, transferNum);
         List<Customer> customerList = new ArrayList<>();
         for(int i=0; i<ringHangupNum; ++i){//创建振铃时挂断用户
             Customer customer = new Customer();
@@ -74,6 +78,9 @@ public class CreateNewCustomer {
         //customerList写入数据库
         if (!customerList.isEmpty()) {
             customerMapper.insertBatch(customerList);
+            log.info("[CreateNewCustomer] 客户数据批量写入完成，批次={}, 写入数量={}", cc.batchId, customerList.size());
+        } else {
+            log.info("[CreateNewCustomer] 无客户数据需要写入，批次={}", cc.batchId);
         }
     }
 }
