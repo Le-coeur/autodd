@@ -11,6 +11,8 @@ public class RandomUtil {
 
     public static double nextDouble(double min, double max) {
         if (min > max) return min;
-        return ThreadLocalRandom.current().nextDouble(min, max);
+        double value = ThreadLocalRandom.current().nextDouble(min, max);
+        // 保留两位小数（四舍五入）
+        return Math.round(value * 100.0) / 100.0;
     }
 }

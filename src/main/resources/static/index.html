@@ -3,68 +3,242 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Concurrency Adjustment</title>
+    <title>Concurrency Control Panel</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        h1, h2 { color: #333; }
+        .container { display: flex; gap: 40px; flex-wrap: wrap; }
+        .panel { flex: 1; min-width: 300px; max-width: 600px; }
+        .form-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+        .form-group {
+            display: flex;
+            flex-direction: column;
+        }
+        label { font-size: 13px; margin-top: 2px; margin-bottom: 1px; }
+        input[type="number"] { width: 100%; padding: 3px; box-sizing: border-box; }
+        button { margin-top: 16px; padding: 8px 16px; cursor: pointer; }
+        .output-header { display: flex; justify-content: space-between; align-items: center; }
+        .output-header button { margin-top: 0; padding: 4px 10px; font-size: 12px; }
+        pre {
+            background: #f4f4f4;
+            padding: 12px;
+            border-radius: 4px;
+            min-height: 300px;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+        .section { border: 1px solid #ddd; padding: 16px; border-radius: 6px; margin-bottom: 20px; }
+        .range-row {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            margin-bottom: 2px;
+        }
+        .range-row label {
+            width: 110px;
+            flex-shrink: 0;
+            margin: 0;
+        }
+        .range-row input {
+            flex: 1;
+            min-width: 60px;
+            padding: 2px 4px;
+        }
+    </style>
     <script>
         async function adjustConcurrency() {
+            const btn = document.getElementById("runBtn");
+            btn.disabled = true;
+            document.getElementById("result").innerText = "";
+
             const requestData = {
-                freeAgents: parseInt(document.getElementById("freeAgents").value),
-                transferQueue: parseInt(document.getElementById("transferQueue").value),
-                currentConcurrency: parseInt(document.getElementById("currentConcurrency").value),
-                dialCount: parseInt(document.getElementById("dialCount").value),
-                connectCount: parseInt(document.getElementById("connectCount").value),
-                transferCount: parseInt(document.getElementById("transferCount").value),
-                transferSuccessCount: parseInt(document.getElementById("transferSuccessCount").value),
-                avgRingTime: parseFloat(document.getElementById("avgRingTime").value),
-                avgRobotTime: parseFloat(document.getElementById("avgRobotTime").value)
+                minConcurrency: parseInt(document.getElementById("cfgMinConcurrency").value),
+                maxConcurrencyCap: parseInt(document.getElementById("cfgMaxConcurrencyCap").value),
+                initConcurrency: parseInt(document.getElementById("cfgInitConcurrency").value),
+                controlPeriodSec: parseInt(document.getElementById("cfgControlPeriodSec").value),
+                statWindowSec: parseInt(document.getElementById("cfgStatWindowSec").value),
+                agents: parseInt(document.getElementById("cfgAgents").value),
+                reserveAgents: parseInt(document.getElementById("cfgReserveAgents").value),
+                alpha: parseFloat(document.getElementById("cfgAlpha").value),
+                k: parseFloat(document.getElementById("cfgK").value),
+                rounds: parseInt(document.getElementById("rounds").value),
+                connectRoteMin: parseFloat(document.getElementById("connectRoteMin").value),
+                connectRoteMax: parseFloat(document.getElementById("connectRoteMax").value),
+                transferRoteMin: parseFloat(document.getElementById("transferRoteMin").value),
+                transferRoteMax: parseFloat(document.getElementById("transferRoteMax").value),
+                ringTimeMin: parseFloat(document.getElementById("ringTimeMin").value),
+                ringTimeMax: parseFloat(document.getElementById("ringTimeMax").value),
+                robotTimeMin: parseFloat(document.getElementById("robotTimeMin").value),
+                robotTimeMax: parseFloat(document.getElementById("robotTimeMax").value),
+                queueTimeMin: parseFloat(document.getElementById("queueTimeMin").value),
+                queueTimeMax: parseFloat(document.getElementById("queueTimeMax").value),
+                talkTimeMin: parseFloat(document.getElementById("talkTimeMin").value),
+                talkTimeMax: parseFloat(document.getElementById("talkTimeMax").value)
             };
 
-            const response = await fetch("/api/concurrency/adjust", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify(requestData)
-            });
-
-            const result = await response.json();
-            document.getElementById("result").innerText = "Result: " + result.result;
+            try {
+                const response = await fetch("/api/calculate/adjust", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(requestData)
+                });
+                const result = await response.json();
+                const output = document.getElementById("result");
+                let text = "";
+                if (result.result && Array.isArray(result.result)) {
+                    text += "Results: " + result.result.join(", ") + "\n\n";
+                }
+                if (result.logs && Array.isArray(result.logs)) {
+                    text += result.logs.join("\n\n");
+                }
+                output.innerText = text;
+            } catch (e) {
+                document.getElementById("result").innerText = "Error: " + e.message;
+            } finally {
+                btn.disabled = false;
+            }
         }
+
+        function clearOutput() {
+            document.getElementById("result").innerText = "";
+        }
+
+        window.onload = function() {
+            document.getElementById("cfgMinConcurrency").value = 5;
+            document.getElementById("cfgMaxConcurrencyCap").value = 300;
+            document.getElementById("cfgInitConcurrency").value = 150;
+            document.getElementById("cfgControlPeriodSec").value = 10;
+            document.getElementById("cfgStatWindowSec").value = 180;
+            document.getElementById("cfgAgents").value = 10;
+            document.getElementById("cfgReserveAgents").value = 2;
+            document.getElementById("cfgAlpha").value = 1.0;
+            document.getElementById("cfgK").value = 0.7;
+            document.getElementById("rounds").value = 40;
+
+            document.getElementById("connectRoteMin").value = 0.3;
+            document.getElementById("connectRoteMax").value = 0.5;
+            document.getElementById("transferRoteMin").value = 0.1;
+            document.getElementById("transferRoteMax").value = 0.2;
+            document.getElementById("ringTimeMin").value = 10;
+            document.getElementById("ringTimeMax").value = 50;
+            document.getElementById("robotTimeMin").value = 20;
+            document.getElementById("robotTimeMax").value = 100;
+            document.getElementById("queueTimeMin").value = 5;
+            document.getElementById("queueTimeMax").value = 15;
+            document.getElementById("talkTimeMin").value = 40;
+            document.getElementById("talkTimeMax").value = 120;
+        };
     </script>
 </head>
 <body>
-    <h1>Concurrency Adjustment</h1>
-    <form onsubmit="event.preventDefault(); adjustConcurrency();">
-        <label for="freeAgents">Free Agents:</label>
-        <input type="number" id="freeAgents" required><br>
+    <h1>并发调度模拟</h1>
+    <div class="container">
+        <div class="panel">
+            <div class="section">
+                <h2>运行参数</h2>
+                <form onsubmit="event.preventDefault(); adjustConcurrency();">
+                    <div class="form-grid">
+                        <div>
+                            <h3>任务参数</h3>
+                            <div class="form-group">
+                                <div class="range-row">
+                                    <label for="cfgMinConcurrency">最小并发数</label>
+                                    <input type="number" id="cfgMinConcurrency">
+                                </div>
+                                <div class="range-row">
+                                    <label for="cfgMaxConcurrencyCap">最大并发数</label>
+                                    <input type="number" id="cfgMaxConcurrencyCap">
+                                </div>
+                                <div class="range-row">
+                                    <label for="cfgInitConcurrency">初始并发数</label>
+                                    <input type="number" id="cfgInitConcurrency">
+                                </div>
+                                <div class="range-row">
+                                    <label for="cfgControlPeriodSec">控制周期(秒)</label>
+                                    <input type="number" id="cfgControlPeriodSec">
+                                </div>
+                                <div class="range-row">
+                                    <label for="cfgStatWindowSec">统计窗口(秒)</label>
+                                    <input type="number" id="cfgStatWindowSec">
+                                </div>
+                                <div class="range-row">
+                                    <label for="cfgAgents">坐席数量</label>
+                                    <input type="number" id="cfgAgents">
+                                </div>
+                                <div class="range-row">
+                                    <label for="cfgReserveAgents">预留坐席数量</label>
+                                    <input type="number" id="cfgReserveAgents">
+                                </div>
+                                <div class="range-row">
+                                    <label for="cfgAlpha">外呼比例</label>
+                                    <input type="number" step="0.1" id="cfgAlpha">
+                                </div>
+                                <div class="range-row">
+                                    <label for="cfgK">延迟系数K</label>
+                                    <input type="number" step="0.1" id="cfgK">
+                                </div>
+                                <div class="range-row">
+                                    <label for="rounds">执行轮次</label>
+                                    <input type="number" id="rounds" required>
+                                </div>
+                            </div>
+                        </div>
+                        <div>
+                            <h3>客户数据范围</h3>
+                            <div class="form-group">
+                                <div class="range-row">
+                                    <label>接通率范围</label>
+                                    <input type="number" step="0.01" id="connectRoteMin" placeholder="min">
+                                    <input type="number" step="0.01" id="connectRoteMax" placeholder="max">
+                                </div>
+                                <div class="range-row">
+                                    <label>转人工率范围</label>
+                                    <input type="number" step="0.01" id="transferRoteMin" placeholder="min">
+                                    <input type="number" step="0.01" id="transferRoteMax" placeholder="max">
+                                </div>
+                                <div class="range-row">
+                                    <label>振铃时间范围(s)</label>
+                                    <input type="number" step="0.01" id="ringTimeMin" placeholder="min">
+                                    <input type="number" step="0.01" id="ringTimeMax" placeholder="max">
+                                </div>
+                                <div class="range-row">
+                                    <label>机器人通话时间范围(s)</label>
+                                    <input type="number" step="0.01" id="robotTimeMin" placeholder="min">
+                                    <input type="number" step="0.01" id="robotTimeMax" placeholder="max">
+                                </div>
+                                <div class="range-row">
+                                    <label>排队等待时间范围(s)</label>
+                                    <input type="number" step="0.01" id="queueTimeMin" placeholder="min">
+                                    <input type="number" step="0.01" id="queueTimeMax" placeholder="max">
+                                </div>
+                                <div class="range-row">
+                                    <label>坐席通话时间范围(s)</label>
+                                    <input type="number" step="0.01" id="talkTimeMin" placeholder="min">
+                                    <input type="number" step="0.01" id="talkTimeMax" placeholder="max">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <button type="submit" id="runBtn">模拟</button>
+                </form>
+            </div>
+        </div>
 
-        <label for="transferQueue">Transfer Queue:</label>
-        <input type="number" id="transferQueue" required><br>
-
-        <label for="currentConcurrency">Current Concurrency:</label>
-        <input type="number" id="currentConcurrency" required><br>
-
-        <label for="dialCount">Dial Count:</label>
-        <input type="number" id="dialCount" required><br>
-
-        <label for="connectCount">Connect Count:</label>
-        <input type="number" id="connectCount" required><br>
-
-        <label for="transferCount">Transfer Count:</label>
-        <input type="number" id="transferCount" required><br>
-
-        <label for="transferSuccessCount">Transfer Success Count:</label>
-        <input type="number" id="transferSuccessCount" required><br>
-
-        <label for="avgRingTime">Average Ring Time:</label>
-        <input type="number" step="0.1" id="avgRingTime" required><br>
-
-        <label for="avgRobotTime">Average Robot Time:</label>
-        <input type="number" step="0.1" id="avgRobotTime" required><br>
-
-        <button type="submit">Run</button>
-    </form>
-
-    <h2>Output</h2>
-    <pre id="result"></pre>
+        <div class="panel">
+            <div class="section">
+                <div class="output-header">
+                    <h2>模拟结果</h2>
+                    <button type="button" onclick="clearOutput()">Clear</button>
+                </div>
+                <pre id="result"></pre>
+            </div>
+        </div>
+    </div>
 </body>
 </html>

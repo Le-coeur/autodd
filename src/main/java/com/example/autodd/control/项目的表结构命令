@@ -1,0 +1,13 @@
+CREATE TABLE `customer_call` (
+    `id` INT NOT NULL AUTO_INCREMENT COMMENT '客户ID',
+    `batch_id` INT NOT NULL COMMENT '计算批次Id',
+    `state` VARCHAR(20) NOT NULL COMMENT '通话状态（枚举值）',
+    `begin_time` DATETIME NOT NULL COMMENT '拨打时间',
+    `ring_time` DOUBLE NOT NULL DEFAULT 0 COMMENT '振铃时间（秒）',
+    `robot_time` DOUBLE NOT NULL DEFAULT 0 COMMENT '机器人通话时间（秒）',
+    `queue_time` DOUBLE NOT NULL DEFAULT 0 COMMENT '排队等待时间（秒）',
+    `talk_time` DOUBLE NOT NULL DEFAULT 0 COMMENT '与坐席通话时间（秒）',
+    PRIMARY KEY (`id`),
+    INDEX `idx_batch_id` (`batch_id`),
+    INDEX `idx_state` (`state`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='客户通话记录表';

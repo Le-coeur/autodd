@@ -1,2 +1,79 @@
-package com.example.autodd.util;public class CreateNewCustomer {
+package com.example.autodd.util;
+
+import com.example.autodd.config.CustomerConfig;
+import com.example.autodd.mapper.CustomerMapper;
+import com.example.autodd.test.Customer;
+import org.springframework.stereotype.Component;
+
+import javax.annotation.Resource;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+
+@Component
+public class CreateNewCustomer {
+    @Resource
+    private CustomerMapper customerMapper;
+
+    /*
+    * 外呼发起 → 振铃 → 接通并机器人对话 → 触发转人工 → 转人工等待 → 坐席接听 → 通话结束
+    * 根据流程，客户可分为：振铃时挂断用户（未接通用户）、机器人通话挂断用户（接通但未转人工）、转人工排队挂断用户（排队中无坐席接起挂断）
+    * 转人工挂断用户（人工顺利接起并正常挂断）
+    * 振铃时挂断用户有振铃时间长度，其余时间无。机器人通话挂断用户有振铃时间、机器人对话时间长度，其余无。
+    * 转人工排队挂断用户、转人工挂断用户有振铃时间、机器人通话时间、排队等待时间、与坐席通话时间长度
+    * */
+    public void createCu(CustomerConfig cc, int num, Date nowDate){
+        if(num<=0){
+            return ;
+        }
+        double value = num * RandomUtil.nextDouble(cc.connectRoteMin, cc.connectRoteMax);
+        int connectNum = (int) Math.round(value);//>=0.5向上取整，已接通客户（机器人通话挂断用户、转人工排队挂断用户、转人工挂断用户）
+        int ringHangupNum = num-connectNum;//振铃时挂断用户
+        value = connectNum * RandomUtil.nextDouble(cc.transferRoteMin, cc.transferRoteMax);
+        int transferNum = (int) Math.round(value);//>=0.5向上取整，转人工客户（包含转人工排队挂断用户、转人工挂断用户）
+        int robotHangUpNum = connectNum - transferNum;//机器人通话挂断用户
+        List<Customer> customerList = new ArrayList<>();
+        for(int i=0; i<ringHangupNum; ++i){//创建振铃时挂断用户
+            Customer customer = new Customer();
+            customer.setBatchId(cc.batchId);
+            customer.setState(Customer.PhoneState.ringHangup);
+            customer.setBeginTime(nowDate);//有拨打时间
+            customer.setRingTime(RandomUtil.nextDouble(cc.ringTimeMin,cc.ringTimeMax));//有振铃时间
+            long millisToAdd = Math.round(customer.ringTime * 1000.0);
+            customer.setEndTime(new Date(nowDate.getTime() + millisToAdd));
+            customerList.add(customer);
+        }
+        for(int i=0; i<robotHangUpNum; ++i){//机器人通话挂断用户
+            Customer customer = new Customer();
+            customer.setBatchId(cc.batchId);
+            customer.setState(Customer.PhoneState.robotHangup);
+            customer.setBeginTime(nowDate);//有拨打时间
+            customer.setRingTime(RandomUtil.nextDouble(cc.ringTimeMin,cc.ringTimeMax));//有振铃时间
+            customer.setRobotTime(RandomUtil.nextDouble(cc.robotTimeMin, cc.robotTimeMax));//有机器人通话时间
+            double during = customer.ringTime+customer.robotTime;
+            long millisToAdd = Math.round(during * 1000.0);
+            customer.setEndTime(new Date(nowDate.getTime() + millisToAdd));
+            customerList.add(customer);
+        }
+
+        for(int i=0; i<transferNum; ++i){//创建转人工客户
+            Customer customer = new Customer();
+            customer.setBatchId(cc.batchId);
+            customer.setState(Customer.PhoneState.talkHangup);
+            customer.setBeginTime(nowDate);//有拨打时间
+            customer.setRingTime(RandomUtil.nextDouble(cc.ringTimeMin,cc.ringTimeMax));//有振铃时间
+            customer.setRobotTime(RandomUtil.nextDouble(cc.robotTimeMin, cc.robotTimeMax));//有机器人通话时间
+            customer.setQueueTime(RandomUtil.nextDouble(cc.queueTimeMin,cc.queueTimeMax));//有排队时间
+            customer.setTalkTime(RandomUtil.nextDouble(cc.talkTimeMin, cc.talkTimeMax));//有坐席通话时间
+            double during = customer.ringTime+customer.robotTime+customer.talkTime;
+            long millisToAdd = Math.round(during * 1000.0);
+            customer.setEndTime(new Date(nowDate.getTime() + millisToAdd));
+            customerList.add(customer);
+        }
+        //customerList写入数据库
+        if (!customerList.isEmpty()) {
+            customerMapper.insertBatch(customerList);
+        }
+    }
 }
