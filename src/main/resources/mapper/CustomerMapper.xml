@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.autodd.mapper.CustomerMapper">
+    <insert id="insertBatch">
+        INSERT INTO customer_call (batch_id, state, begin_time, ring_time, robot_time, queue_time, talk_time)
+        VALUES
+        <foreach collection="list" item="item" separator=",">
+            (#{item.batchId}, #{item.state}, #{item.beginTime}, #{item.ringTime}, #{item.robotTime}, #{item.queueTime}, #{item.talkTime})
+        </foreach>
+    </insert>
+</mapper>

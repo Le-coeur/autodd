@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Concurrency Control Panel</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 20px; }
+        h1, h2 { color: #333; }
+        .container { display: flex; gap: 40px; flex-wrap: wrap; }
+        .panel { flex: 1; min-width: 300px; max-width: 500px; }
+        label { display: inline-block; width: 220px; margin-top: 8px; }
+        input[type="number"] { width: 120px; padding: 4px; }
+        button { margin-top: 12px; padding: 8px 16px; cursor: pointer; }
+        pre { background: #f4f4f4; padding: 10px; border-radius: 4px; min-height: 40px; }
+        .section { border: 1px solid #ddd; padding: 16px; border-radius: 6px; margin-bottom: 20px; }
+    </style>
+    <script>
+        async function loadConfig() {
+            try {
+                const res = await fetch("/api/concurrency/config");
+                const cfg = await res.json();
+                document.getElementById("cfgMinConcurrency").value = cfg.minConcurrency;
+                document.getElementById("cfgMaxConcurrencyCap").value = cfg.maxConcurrencyCap;
+                document.getElementById("cfgInitConcurrency").value = cfg.initConcurrency;
+                document.getElementById("cfgControlPeriodSec").value = cfg.controlPeriodSec;
+                document.getElementById("cfgStatWindowSec").value = cfg.statWindowSec;
+                document.getElementById("cfgReserveAgents").value = cfg.reserveAgents;
+                document.getElementById("cfgAlpha").value = cfg.alpha;
+                document.getElementById("cfgK").value = cfg.k;
+                document.getElementById("cfgColdStartThreshold").value = cfg.coldStartThreshold;
+            } catch (e) {
+                alert("Failed to load config: " + e.message);
+            }
+        }
+
+        async function saveConfig() {
+            const config = {
+                minConcurrency: parseInt(document.getElementById("cfgMinConcurrency").value),
+                maxConcurrencyCap: parseInt(document.getElementById("cfgMaxConcurrencyCap").value),
+                initConcurrency: parseInt(document.getElementById("cfgInitConcurrency").value),
+                controlPeriodSec: parseInt(document.getElementById("cfgControlPeriodSec").value),
+                statWindowSec: parseInt(document.getElementById("cfgStatWindowSec").value),
+                reserveAgents: parseInt(document.getElementById("cfgReserveAgents").value),
+                alpha: parseFloat(document.getElementById("cfgAlpha").value),
+                k: parseFloat(document.getElementById("cfgK").value),
+                coldStartThreshold: parseInt(document.getElementById("cfgColdStartThreshold").value)
+            };
+            try {
+                const res = await fetch("/api/concurrency/config", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(config)
+                });
+                const data = await res.json();
+                if (data.success) {
+                    alert("Config saved successfully.");
+                } else {
+                    alert("Failed to save config.");
+                }
+            } catch (e) {
+                alert("Error saving config: " + e.message);
+            }
+        }
+
+        async function adjustConcurrency() {
+            const requestData = {
+                freeAgents: parseInt(document.getElementById("freeAgents").value),
+                transferQueue: parseInt(document.getElementById("transferQueue").value),
+                currentConcurrency: parseInt(document.getElementById("currentConcurrency").value),
+                dialCount: parseInt(document.getElementById("dialCount").value),
+                connectCount: parseInt(document.getElementById("connectCount").value),
+                transferCount: parseInt(document.getElementById("transferCount").value),
+                transferSuccessCount: parseInt(document.getElementById("transferSuccessCount").value),
+                avgRingTime: parseFloat(document.getElementById("avgRingTime").value),
+                avgRobotTime: parseFloat(document.getElementById("avgRobotTime").value)
+            };
+
+            try {
+                const response = await fetch("/api/concurrency/adjust", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(requestData)
+                });
+                const result = await response.json();
+                const output = document.getElementById("result");
+                let text = "Result: " + result.result;
+                if (result.logs && Array.isArray(result.logs)) {
+                    text += "\n\n" + result.logs.join("\n");
+                }
+                output.innerText = text;
+            } catch (e) {
+                document.getElementById("result").innerText = "Error: " + e.message;
+            }
+        }
+
+        window.onload = loadConfig;
+    </script>
+</head>
+<body>
+    <h1>Concurrency Control Panel</h1>
+    <div class="container">
+        <div class="panel">
+            <div class="section">
+                <h2>Parameters</h2>
+                <label for="cfgMinConcurrency">Min Concurrency:</label>
+                <input type="number" id="cfgMinConcurrency"><br>
+
+                <label for="cfgMaxConcurrencyCap">Max Concurrency Cap:</label>
+                <input type="number" id="cfgMaxConcurrencyCap"><br>
+
+                <label for="cfgInitConcurrency">Init Concurrency:</label>
+                <input type="number" id="cfgInitConcurrency"><br>
+
+                <label for="cfgControlPeriodSec">Control Period (sec):</label>
+                <input type="number" id="cfgControlPeriodSec"><br>
+
+                <label for="cfgStatWindowSec">Stat Window (sec):</label>
+                <input type="number" id="cfgStatWindowSec"><br>
+
+                <label for="cfgReserveAgents">Reserve Agents:</label>
+                <input type="number" id="cfgReserveAgents"><br>
+
+                <label for="cfgAlpha">Alpha (outbound ratio):</label>
+                <input type="number" step="0.1" id="cfgAlpha"><br>
+
+                <label for="cfgK">K (delay factor):</label>
+                <input type="number" step="0.1" id="cfgK"><br>
+
+                <label for="cfgColdStartThreshold">Cold Start Threshold:</label>
+                <input type="number" id="cfgColdStartThreshold"><br>
+
+                <button onclick="saveConfig()">Save Parameters</button>
+                <button onclick="loadConfig()">Reload Parameters</button>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="section">
+                <h2>Real-Time Data</h2>
+                <form onsubmit="event.preventDefault(); adjustConcurrency();">
+                    <label for="freeAgents">Free Agents:</label>
+                    <input type="number" id="freeAgents" required><br>
+
+                    <label for="transferQueue">Transfer Queue:</label>
+                    <input type="number" id="transferQueue" required><br>
+
+                    <label for="currentConcurrency">Current Concurrency:</label>
+                    <input type="number" id="currentConcurrency" required><br>
+
+                    <label for="dialCount">Dial Count:</label>
+                    <input type="number" id="dialCount" required><br>
+
+                    <label for="connectCount">Connect Count:</label>
+                    <input type="number" id="connectCount" required><br>
+
+                    <label for="transferCount">Transfer Count:</label>
+                    <input type="number" id="transferCount" required><br>
+
+                    <label for="transferSuccessCount">Transfer Success Count:</label>
+                    <input type="number" id="transferSuccessCount" required><br>
+
+                    <label for="avgRingTime">Average Ring Time:</label>
+                    <input type="number" step="0.1" id="avgRingTime" required><br>
+
+                    <label for="avgRobotTime">Average Robot Time:</label>
+                    <input type="number" step="0.1" id="avgRobotTime" required><br>
+
+                    <button type="submit">Run Adjustment</button>
+                </form>
+            </div>
+
+            <div class="section">
+                <h2>Output</h2>
+                <pre id="result"></pre>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
