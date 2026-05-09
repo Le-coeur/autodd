@@ -37,3 +37,6 @@ build/
 .env
 logs/
 
+### Deploy artifacts ###
+deploy/
+
