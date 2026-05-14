@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 
 import javax.annotation.Resource;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
@@ -82,5 +83,109 @@ public class CreateNewCustomer {
         } else {
             log.info("[CreateNewCustomer] 无客户数据需要写入，批次={}", cc.batchId);
         }
+    }
+
+    /**
+     * 批量生成客户数据（用于独立批次生成）。
+     * 与 createCu 的区别：
+     * 1. 每个客户的 begin_time 按 1s 递增；
+     * 2. 所有客户类型随机打乱后入库；
+     * 3. 返回生成摘要。
+     */
+    public BatchResult createBatchCustomers(CustomerConfig cc, int num, Date baseDate) {
+        if (num <= 0) {
+            return new BatchResult(0, 0, 0, 0);
+        }
+        log.info("[CreateNewCustomer] 开始批量创建客户，批次={}, 数量={}, 起始时间={}", cc.batchId, num, baseDate);
+
+        double value = num * RandomUtil.nextDouble(cc.connectRoteMin, cc.connectRoteMax);
+        int connectNum = (int) Math.round(value);
+        int ringHangupNum = num - connectNum;
+
+        value = connectNum * RandomUtil.nextDouble(cc.transferRoteMin, cc.transferRoteMax);
+        int transferNum = (int) Math.round(value);
+        int robotHangUpNum = connectNum - transferNum;
+
+        log.debug("[CreateNewCustomer] 批量客户拆分，振铃挂断={}, 机器人挂断={}, 转人工={}", ringHangupNum, robotHangUpNum, transferNum);
+
+        List<Customer> customerList = new ArrayList<>();
+        int idx = 0;
+
+        for (int i = 0; i < ringHangupNum; ++i) {
+            Date beginTime = new Date(baseDate.getTime() + idx * 1000L);
+            Customer customer = new Customer();
+            customer.setBatchId(cc.batchId);
+            customer.setState(Customer.PhoneState.ringHangup);
+            customer.setBeginTime(beginTime);
+            customer.setRingTime(RandomUtil.nextDouble(cc.ringTimeMin, cc.ringTimeMax));
+            long millisToAdd = Math.round(customer.ringTime * 1000.0);
+            customer.setEndTime(new Date(beginTime.getTime() + millisToAdd));
+            customerList.add(customer);
+            idx++;
+        }
+        for (int i = 0; i < robotHangUpNum; ++i) {
+            Date beginTime = new Date(baseDate.getTime() + idx * 1000L);
+            Customer customer = new Customer();
+            customer.setBatchId(cc.batchId);
+            customer.setState(Customer.PhoneState.robotHangup);
+            customer.setBeginTime(beginTime);
+            customer.setRingTime(RandomUtil.nextDouble(cc.ringTimeMin, cc.ringTimeMax));
+            customer.setRobotTime(RandomUtil.nextDouble(cc.robotTimeMin, cc.robotTimeMax));
+            double during = customer.ringTime + customer.robotTime;
+            long millisToAdd = Math.round(during * 1000.0);
+            customer.setEndTime(new Date(beginTime.getTime() + millisToAdd));
+            customerList.add(customer);
+            idx++;
+        }
+        for (int i = 0; i < transferNum; ++i) {
+            Date beginTime = new Date(baseDate.getTime() + idx * 1000L);
+            Customer customer = new Customer();
+            customer.setBatchId(cc.batchId);
+            customer.setState(Customer.PhoneState.talkHangup);
+            customer.setBeginTime(beginTime);
+            customer.setRingTime(RandomUtil.nextDouble(cc.ringTimeMin, cc.ringTimeMax));
+            customer.setRobotTime(RandomUtil.nextDouble(cc.robotTimeMin, cc.robotTimeMax));
+            customer.setQueueTime(RandomUtil.nextDouble(cc.queueTimeMin, cc.queueTimeMax));
+            customer.setTalkTime(RandomUtil.nextDouble(cc.talkTimeMin, cc.talkTimeMax));
+            double during = customer.ringTime + customer.robotTime + customer.talkTime;
+            long millisToAdd = Math.round(during * 1000.0);
+            customer.setEndTime(new Date(beginTime.getTime() + millisToAdd));
+            customerList.add(customer);
+            idx++;
+        }
+
+        // 随机打乱客户顺序
+        Collections.shuffle(customerList);
+
+        if (!customerList.isEmpty()) {
+            customerMapper.insertBatch(customerList);
+            log.info("[CreateNewCustomer] 批量客户数据写入完成，批次={}, 写入数量={}", cc.batchId, customerList.size());
+        } else {
+            log.info("[CreateNewCustomer] 无批量客户数据需要写入，批次={}", cc.batchId);
+        }
+
+        return new BatchResult(num, ringHangupNum, robotHangUpNum, transferNum);
+    }
+
+    /**
+     * 批量生成结果摘要。
+     */
+    public static class BatchResult {
+        private final int totalCount;
+        private final int ringHangupCount;
+        private final int robotHangupCount;
+        private final int talkHangupCount;
+
+        public BatchResult(int totalCount, int ringHangupCount, int robotHangupCount, int talkHangupCount) {
+            this.totalCount = totalCount;
+            this.ringHangupCount = ringHangupCount;
+            this.robotHangupCount = robotHangupCount;
+            this.talkHangupCount = talkHangupCount;
+        }
+
+        public int getTotalCount() { return totalCount; }
+        public int getRingHangupCount() { return ringHangupCount; }
+        public int getRobotHangupCount() { return robotHangupCount; }
+        public int getTalkHangupCount() { return talkHangupCount; }
     }
 }

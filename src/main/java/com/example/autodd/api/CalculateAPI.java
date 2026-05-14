@@ -1,31 +1,37 @@
 package com.example.autodd.api;
 
-import com.example.autodd.common.ApiResult;
 import com.example.autodd.config.CustomerConfig;
 import com.example.autodd.config.TaskConfig;
-import com.example.autodd.control.CalculateController;
+import com.example.autodd.simulation.SimulationScheduler;
 import com.example.autodd.dto.AdjustConcurrencyRequest;
 import com.example.autodd.result.CalculateResult;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import javax.validation.Valid;
-import java.time.Instant;
+import java.io.IOException;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
+/**
+ * 并发调度计算 API，采用 SSE 流式返回每轮模拟结果。
+ */
 @Slf4j
 @RestController
 @RequestMapping("/api/calculate")
 public class CalculateAPI {
 
     @Autowired
-    private CalculateController calculateController;
+    private SimulationScheduler simulationScheduler;
 
     @PostMapping("/adjust")
-    public ApiResult<CalculateResult> adjustConcurrency(@Valid @RequestBody AdjustConcurrencyRequest request) {
-        log.info("[CalculateAPI] 收到 /adjust 请求");
+    public SseEmitter adjustConcurrency(@Valid @RequestBody AdjustConcurrencyRequest request) {
+        // 10 分钟超时，足够覆盖长周期模拟
+        SseEmitter emitter = new SseEmitter(600_000L);
 
-        // Map DTO to TaskConfig
         TaskConfig tc = new TaskConfig();
         tc.setMinConcurrency(request.getMinConcurrency());
         tc.setMaxConcurrencyCap(request.getMaxConcurrencyCap());
@@ -38,46 +44,40 @@ public class CalculateAPI {
         tc.setK(request.getK());
         tc.setRounds(request.getRounds());
         tc.setBeforeConcurrency(request.getInitConcurrency());
+        tc.setBatchId(request.getBatchId());
 
-        // Map DTO to CustomerConfig
-        long seconds = Instant.now().getEpochSecond();
-        CustomerConfig cc = new CustomerConfig();
-        if (request.getBatchId() != null) {
-            cc.setBatchId(request.getBatchId());
-            cc.setNewBatchId(false);
-        } else {
-            cc.setBatchId(seconds);
-            cc.setNewBatchId(true);
-        }
-        cc.setConnectRoteMin(request.getConnectRoteMin());
-        cc.setConnectRoteMax(request.getConnectRoteMax());
-        cc.setTransferRoteMin(request.getTransferRoteMin());
-        cc.setTransferRoteMax(request.getTransferRoteMax());
-        cc.setRingTimeMin(request.getRingTimeMin());
-        cc.setRingTimeMax(request.getRingTimeMax());
-        cc.setRobotTimeMin(request.getRobotTimeMin());
-        cc.setRobotTimeMax(request.getRobotTimeMax());
-        cc.setQueueTimeMin(request.getQueueTimeMin());
-        cc.setQueueTimeMax(request.getQueueTimeMax());
-        cc.setTalkTimeMin(request.getTalkTimeMin());
-        cc.setTalkTimeMax(request.getTalkTimeMax());
+        log.info("[CalculateAPI] 收到 /adjust SSE 请求，batchId={}", request.getBatchId());
 
-        // 调用计算方法
-        CalculateResult calculateResult = calculateController.adjustConcurrency(tc, cc);
+        CompletableFuture.runAsync(() -> {
+            try {
+                CalculateResult cr = simulationScheduler.adjustConcurrency(tc, (round, concurrency, roundLog) -> {
+                    try {
+                        Map<String, Object> data = new HashMap<>();
+                        data.put("round", round);
+                        data.put("concurrency", concurrency);
+                        data.put("log", roundLog);
+                        emitter.send(SseEmitter.event().data(data));
+                        return true;
+                    } catch (IOException | IllegalStateException e) {
+                        log.warn("[CalculateAPI] SSE 发送失败，客户端可能已断开", e);
+                        return false;
+                    }
+                });
 
-        log.info("[CalculateAPI] /adjust 响应完成，批次={}, 总轮数={}, 并发结果={}",
-                cc.getBatchId(), calculateResult.getRounds(), calculateResult.getResult());
-        // 将返回的 logs 也打印到日志系统
-        int idx = 0;
-        for (String roundLog : calculateResult.getLogs()) {
-            for (String line : roundLog.split("\n")) {
-                if (!line.trim().isEmpty()) {
-                    log.info("[ResponseLog][Round{}] {}", idx, line);
-                }
+                // 发送完成标记
+                Map<String, Object> done = new HashMap<>();
+                done.put("done", true);
+                done.put("result", cr.getResult());
+                emitter.send(SseEmitter.event().data(done));
+                emitter.complete();
+
+                log.info("[CalculateAPI] /adjust SSE 完成，批次={}, 总轮数={}", tc.getBatchId(), cr.getRounds());
+            } catch (Exception e) {
+                log.error("[CalculateAPI] /adjust SSE 异常", e);
+                emitter.completeWithError(e);
             }
-            idx++;
-        }
+        });
 
-        return ApiResult.success(calculateResult);
+        return emitter;
     }
 }

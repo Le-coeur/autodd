@@ -17,4 +17,5 @@ public class TaskConfig {
     public int coldStartThreshold = 50;// 冷启动样本阈值
     public int rounds = 1;//模拟计算轮次
     public int beforeConcurrency = 0;//上轮窗口计算的目标并发值,初始值是initConcurrency
+    public long batchId; // 批次id
 }

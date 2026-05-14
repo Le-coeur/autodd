@@ -48,44 +48,6 @@ public class AdjustConcurrencyRequest {
     @Min(value = 1, message = "rounds must be at least 1")
     private Integer rounds;
 
-    // Optional - if null, backend generates new batch
+    @NotNull(message = "batchId cannot be null")
     private Long batchId;
-
-    // ==================== Customer Config Fields ====================
-
-    @NotNull(message = "connectRoteMin cannot be null")
-    private Double connectRoteMin;
-
-    @NotNull(message = "connectRoteMax cannot be null")
-    private Double connectRoteMax;
-
-    @NotNull(message = "transferRoteMin cannot be null")
-    private Double transferRoteMin;
-
-    @NotNull(message = "transferRoteMax cannot be null")
-    private Double transferRoteMax;
-
-    @NotNull(message = "ringTimeMin cannot be null")
-    private Double ringTimeMin;
-
-    @NotNull(message = "ringTimeMax cannot be null")
-    private Double ringTimeMax;
-
-    @NotNull(message = "robotTimeMin cannot be null")
-    private Double robotTimeMin;
-
-    @NotNull(message = "robotTimeMax cannot be null")
-    private Double robotTimeMax;
-
-    @NotNull(message = "queueTimeMin cannot be null")
-    private Double queueTimeMin;
-
-    @NotNull(message = "queueTimeMax cannot be null")
-    private Double queueTimeMax;
-
-    @NotNull(message = "talkTimeMin cannot be null")
-    private Double talkTimeMin;
-
-    @NotNull(message = "talkTimeMax cannot be null")
-    private Double talkTimeMax;
 }
