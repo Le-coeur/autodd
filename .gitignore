@@ -40,3 +40,4 @@ logs/
 ### Deploy artifacts ###
 deploy/
 
+.DS_Store

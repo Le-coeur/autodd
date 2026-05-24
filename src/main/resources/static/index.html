@@ -1,441 +1,154 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Concurrency Control Panel</title>
-    <style>
-        * { box-sizing: border-box; }
-        body { font-family: Arial, sans-serif; margin: 12px; }
-        h1, h2 { color: #333; margin: 12px 0; font-size: 20px; }
-        h3 { font-size: 15px; margin: 10px 0 6px; }
-        .container { display: flex; gap: 20px; flex-wrap: wrap; }
-        .panel { flex: 1; min-width: 280px; max-width: 100%; }
-        .form-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 12px;
-        }
-        .form-group {
-            display: flex;
-            flex-direction: column;
-        }
-        label { font-size: 13px; margin-top: 2px; margin-bottom: 1px; }
-        input[type="number"], select { width: 100%; padding: 4px; }
-        button { margin-top: 14px; padding: 10px 18px; cursor: pointer; font-size: 14px; }
-        .output-header { display: flex; justify-content: space-between; align-items: center; }
-        .output-header button { margin-top: 0; padding: 6px 12px; font-size: 13px; }
-        pre {
-            background: #f4f4f4;
-            padding: 10px;
-            border-radius: 4px;
-            overflow: auto;
-            white-space: pre-wrap;
-            word-wrap: break-word;
-            font-size: 12px;
-            line-height: 1.5;
-        }
-        #resultOutput {
-            min-height: 60px;
-            max-height: 20vh;
-        }
-        #logsOutput {
-            min-height: 200px;
-            max-height: 45vh;
-        }
-        .section { border: 1px solid #ddd; padding: 12px; border-radius: 6px; margin-bottom: 16px; }
-        .range-row {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            margin-bottom: 4px;
-        }
-        .range-row label {
-            width: 110px;
-            flex-shrink: 0;
-            margin: 0;
-        }
-        .range-row input {
-            flex: 1;
-            min-width: 50px;
-            padding: 3px 4px;
-        }
-
-        @media (max-width: 768px) {
-            body { margin: 8px; }
-            h1 { font-size: 18px; }
-            h2 { font-size: 16px; }
-            .container { gap: 12px; }
-            .form-grid {
-                grid-template-columns: 1fr;
-                gap: 8px;
-            }
-            .range-row {
-                flex-wrap: wrap;
-                gap: 6px;
-            }
-            .range-row label {
-                width: auto;
-                flex: 0 0 100%;
-            }
-            .range-row input {
-                flex: 1;
-                min-width: 80px;
-            }
-            .section { padding: 10px; }
-            button { width: 100%; padding: 12px; }
-            .output-header button { width: auto; }
-            pre { font-size: 12px; }
-            #resultOutput { min-height: 50px; max-height: 18vh; }
-            #logsOutput { min-height: 150px; max-height: 40vh; }
-        }
-    </style>
-    <script>
-        async function adjustConcurrency() {
-            const btn = document.getElementById("runBtn");
-            btn.disabled = true;
-            clearOutput();
-            const resultArr = [];
-
-            const requestData = {
-                minConcurrency: parseInt(document.getElementById("cfgMinConcurrency").value),
-                maxConcurrencyCap: parseInt(document.getElementById("cfgMaxConcurrencyCap").value),
-                initConcurrency: parseInt(document.getElementById("cfgInitConcurrency").value),
-                controlPeriodSec: parseInt(document.getElementById("cfgControlPeriodSec").value),
-                statWindowSec: parseInt(document.getElementById("cfgStatWindowSec").value),
-                agents: parseInt(document.getElementById("cfgAgents").value),
-                reserveAgents: parseInt(document.getElementById("cfgReserveAgents").value),
-                alpha: parseFloat(document.getElementById("cfgAlpha").value),
-                k: parseFloat(document.getElementById("cfgK").value),
-                rounds: parseInt(document.getElementById("rounds").value),
-                batchId: parseInt(document.getElementById("batchId").value)
-            };
-
-            try {
-                const response = await fetch("/api/calculate/adjust", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(requestData)
-                });
-
-                if (!response.ok) {
-                    const err = await response.text();
-                    throw new Error("HTTP " + response.status + ": " + err);
-                }
-
-                const reader = response.body.getReader();
-                const decoder = new TextDecoder();
-                let buffer = "";
-
-                while (true) {
-                    const { done, value } = await reader.read();
-                    if (done) break;
-                    buffer += decoder.decode(value, { stream: true });
-
-                    let boundary = buffer.indexOf("\n\n");
-                    while (boundary !== -1) {
-                        const event = buffer.substring(0, boundary);
-                        buffer = buffer.substring(boundary + 2);
-
-                        for (const line of event.split("\n")) {
-                            if (line.startsWith("data:")) {
-                                const dataStr = line.substring(5).trim();
-                                if (!dataStr) continue;
-                                try {
-                                    const obj = JSON.parse(dataStr);
-                                    if (obj.done) {
-                                        document.getElementById("resultOutput").innerText =
-                                            "最终结果: [" + resultArr.join(", ") + "]";
-                                    } else {
-                                        resultArr.push(obj.concurrency);
-                                        document.getElementById("resultOutput").innerText =
-                                            "实时结果: [" + resultArr.join(", ") + "]";
-                                        const logsEl = document.getElementById("logsOutput");
-                                        logsEl.textContent += obj.log + "\n\n";
-                                        logsEl.scrollTop = logsEl.scrollHeight;
-                                    }
-                                } catch (e) {
-                                    console.error("SSE parse error", e);
-                                }
-                            }
-                        }
-                        boundary = buffer.indexOf("\n\n");
-                    }
-                }
-            } catch (e) {
-                document.getElementById("resultOutput").innerText = "Error: " + e.message;
-            } finally {
-                btn.disabled = false;
-            }
-        }
-
-        function clearOutput() {
-            document.getElementById("resultOutput").innerText = "";
-            document.getElementById("logsOutput").innerText = "";
-        }
-
-        let isLoadingBatches = false;
-        let lastLoadTime = 0;
-        let lastBatchList = [];
-
-        async function loadBatches() {
-            if (isLoadingBatches) return;
-            if (Date.now() - lastLoadTime < 500) return; // 500ms 防抖
-
-            isLoadingBatches = true;
-            const select = document.getElementById("batchId");
-            const previousValue = select.value;
-
-            try {
-                const response = await fetch("/api/customer/batches");
-                const result = await response.json();
-
-                if (result.code === 200 && Array.isArray(result.data)) {
-                    const newList = result.data;
-                    const isSame = newList.length === lastBatchList.length &&
-                        newList.every((b, i) =>
-                            b.batchId === lastBatchList[i]?.batchId &&
-                            b.batchName === lastBatchList[i]?.batchName
-                        );
-
-                    if (!isSame || select.options.length <= 1) {
-                        lastBatchList = newList;
-
-                        if (newList.length === 0) {
-                            select.innerHTML = '<option value="" disabled selected>暂无批次，请先生成</option>';
-                        } else {
-                            select.innerHTML = '<option value="" disabled>请选择批次</option>';
-                            newList.forEach(batch => {
-                                const option = document.createElement("option");
-                                option.value = batch.batchId;
-                                option.textContent = batch.batchName + " (" + batch.batchId + ")";
-                                select.appendChild(option);
-                            });
-                            if (previousValue) {
-                                select.value = previousValue;
-                            }
-                            if (!select.value) {
-                                select.querySelector('option[value=""]').selected = true;
-                            }
-                        }
-                    }
-                }
-            } catch (e) {
-                console.error("加载批次列表失败", e);
-            } finally {
-                isLoadingBatches = false;
-                lastLoadTime = Date.now();
-            }
-        }
-
-        async function generateBatch() {
-            const btn = document.getElementById("genBatchBtn");
-            btn.disabled = true;
-
-            const requestData = {
-                batchName: document.getElementById("batchName").value,
-                count: parseInt(document.getElementById("batchCount").value),
-                connectRoteMin: parseFloat(document.getElementById("connectRoteMin").value),
-                connectRoteMax: parseFloat(document.getElementById("connectRoteMax").value),
-                transferRoteMin: parseFloat(document.getElementById("transferRoteMin").value),
-                transferRoteMax: parseFloat(document.getElementById("transferRoteMax").value),
-                ringTimeMin: parseFloat(document.getElementById("ringTimeMin").value),
-                ringTimeMax: parseFloat(document.getElementById("ringTimeMax").value),
-                robotTimeMin: parseFloat(document.getElementById("robotTimeMin").value),
-                robotTimeMax: parseFloat(document.getElementById("robotTimeMax").value),
-                queueTimeMin: parseFloat(document.getElementById("queueTimeMin").value),
-                queueTimeMax: parseFloat(document.getElementById("queueTimeMax").value),
-                talkTimeMin: parseFloat(document.getElementById("talkTimeMin").value),
-                talkTimeMax: parseFloat(document.getElementById("talkTimeMax").value)
-            };
-
-            try {
-                const response = await fetch("/api/customer/generateBatch", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(requestData)
-                });
-                const result = await response.json();
-                const output = document.getElementById("resultOutput");
-                let text = "";
-                if (result.code === 200 && result.data) {
-                    text += "批次生成成功！\n";
-                    text += "批次ID: " + result.data.batchId + "\n";
-                    text += "批次名字: " + result.data.batchName + "\n";
-                    text += "总数量: " + result.data.count + "\n";
-                    text += "振铃挂断: " + result.data.ringHangupCount + "\n";
-                    text += "机器人挂断: " + result.data.robotHangupCount + "\n";
-                    text += "人工通话挂断: " + result.data.talkHangupCount + "\n";
-                    text += "\n提示：已自动刷新批次列表并选中新批次。\n";
-                    // 刷新下拉框并自动选中新批次
-                    lastLoadTime = 0; // 强制跳过防抖
-                    await loadBatches();
-                    document.getElementById("batchId").value = result.data.batchId;
-                } else {
-                    text += "Error [" + (result.code || "unknown") + "]: " + (result.message || "Unknown error");
-                }
-                output.innerText = text;
-            } catch (e) {
-                document.getElementById("resultOutput").innerText = "Error: " + e.message;
-            } finally {
-                btn.disabled = false;
-            }
-        }
-
-        window.onload = function() {
-            document.getElementById("cfgMinConcurrency").value = 5;
-            document.getElementById("cfgMaxConcurrencyCap").value = 300;
-            document.getElementById("cfgInitConcurrency").value = 150;
-            document.getElementById("cfgControlPeriodSec").value = 10;
-            document.getElementById("cfgStatWindowSec").value = 180;
-            document.getElementById("cfgAgents").value = 10;
-            document.getElementById("cfgReserveAgents").value = 2;
-            document.getElementById("cfgAlpha").value = 1.0;
-            document.getElementById("cfgK").value = 0.7;
-            document.getElementById("rounds").value = 40;
-
-            document.getElementById("connectRoteMin").value = 0.3;
-            document.getElementById("connectRoteMax").value = 0.5;
-            document.getElementById("transferRoteMin").value = 0.1;
-            document.getElementById("transferRoteMax").value = 0.2;
-            document.getElementById("ringTimeMin").value = 10;
-            document.getElementById("ringTimeMax").value = 50;
-            document.getElementById("robotTimeMin").value = 20;
-            document.getElementById("robotTimeMax").value = 100;
-            document.getElementById("queueTimeMin").value = 5;
-            document.getElementById("queueTimeMax").value = 15;
-            document.getElementById("talkTimeMin").value = 40;
-            document.getElementById("talkTimeMax").value = 120;
-
-            document.getElementById("batchName").value = "测试批次";
-            document.getElementById("batchCount").value = 100;
-            document.getElementById("batchId").innerHTML = '<option value="" disabled selected>点击展开批次列表</option>';
-            loadBatches();
-        };
-    </script>
+    <title>外呼并发调度模拟系统</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-    <h1>并发调度模拟</h1>
-    <div class="container">
-        <div class="panel">
-            <div class="form-grid">
-                <div class="section">
-                    <h2>运行参数</h2>
-                    <form onsubmit="event.preventDefault(); adjustConcurrency();">
-                        <div class="form-group">
-                            <div class="range-row">
-                                <label for="cfgMinConcurrency">最小并发数</label>
-                                <input type="number" id="cfgMinConcurrency">
-                            </div>
-                            <div class="range-row">
-                                <label for="cfgMaxConcurrencyCap">最大并发数</label>
-                                <input type="number" id="cfgMaxConcurrencyCap">
-                            </div>
-                            <div class="range-row">
-                                <label for="cfgInitConcurrency">初始并发数</label>
-                                <input type="number" id="cfgInitConcurrency">
-                            </div>
-                            <div class="range-row">
-                                <label for="cfgControlPeriodSec">控制周期(秒)</label>
-                                <input type="number" id="cfgControlPeriodSec">
-                            </div>
-                            <div class="range-row">
-                                <label for="cfgStatWindowSec">统计窗口(秒)</label>
-                                <input type="number" id="cfgStatWindowSec">
-                            </div>
-                            <div class="range-row">
-                                <label for="cfgAgents">坐席数量</label>
-                                <input type="number" id="cfgAgents">
-                            </div>
-                            <div class="range-row">
-                                <label for="cfgReserveAgents">预留坐席数量</label>
-                                <input type="number" id="cfgReserveAgents">
-                            </div>
-                            <div class="range-row">
-                                <label for="cfgAlpha">外呼比例</label>
-                                <input type="number" step="0.1" id="cfgAlpha">
-                            </div>
-                            <div class="range-row">
-                                <label for="cfgK">延迟系数K</label>
-                                <input type="number" step="0.1" id="cfgK">
-                            </div>
-                            <div class="range-row">
-                                <label for="rounds">执行轮次</label>
-                                <input type="number" id="rounds" required>
-                            </div>
-                            <div class="range-row">
-                                <label for="batchId">选择批次</label>
-                                <select id="batchId" required onmousedown="loadBatches()" style="flex:1;"></select>
-                                <button type="button" onclick="loadBatches()" style="margin-top:0;padding:2px 8px;font-size:12px;width:auto;white-space:nowrap;">刷新</button>
-                            </div>
-                        </div>
-                        <button type="submit" id="runBtn">模拟</button>
-                    </form>
-                </div>
+    <h1>外呼并发调度模拟系统</h1>
 
-                <div class="section">
-                    <h2>批量生成客户数据</h2>
+    <!-- 顶部参数区域 -->
+    <div class="top-section">
+        <div class="panel form-panel">
+            <h2>运行参数</h2>
+            <form onsubmit="event.preventDefault(); adjustConcurrency();">
+                <div class="form-grid">
                     <div class="form-group">
-                        <div class="range-row">
-                            <label for="batchName">批次名字</label>
-                            <input type="text" id="batchName" placeholder="例如：测试批次1">
-                        </div>
-                        <div class="range-row">
-                            <label for="batchCount">生成数量</label>
-                            <input type="number" id="batchCount" placeholder="100" min="1">
-                        </div>
-                        <h3>客户数据范围</h3>
-                        <div class="range-row">
-                            <label>接通率范围</label>
-                            <input type="number" step="0.01" id="connectRoteMin" placeholder="min">
-                            <input type="number" step="0.01" id="connectRoteMax" placeholder="max">
-                        </div>
-                        <div class="range-row">
-                            <label>转人工率范围</label>
-                            <input type="number" step="0.01" id="transferRoteMin" placeholder="min">
-                            <input type="number" step="0.01" id="transferRoteMax" placeholder="max">
-                        </div>
-                        <div class="range-row">
-                            <label>振铃时间范围(s)</label>
-                            <input type="number" step="0.01" id="ringTimeMin" placeholder="min">
-                            <input type="number" step="0.01" id="ringTimeMax" placeholder="max">
-                        </div>
-                        <div class="range-row">
-                            <label>机器人通话时间范围(s)</label>
-                            <input type="number" step="0.01" id="robotTimeMin" placeholder="min">
-                            <input type="number" step="0.01" id="robotTimeMax" placeholder="max">
-                        </div>
-                        <div class="range-row">
-                            <label>排队等待时间范围(s)</label>
-                            <input type="number" step="0.01" id="queueTimeMin" placeholder="min">
-                            <input type="number" step="0.01" id="queueTimeMax" placeholder="max">
-                        </div>
-                        <div class="range-row">
-                            <label>坐席通话时间范围(s)</label>
-                            <input type="number" step="0.01" id="talkTimeMin" placeholder="min">
-                            <input type="number" step="0.01" id="talkTimeMax" placeholder="max">
-                        </div>
+                        <label>最小并发数</label>
+                        <input type="number" id="cfgMinConcurrency">
                     </div>
-                    <button type="button" id="genBatchBtn" onclick="generateBatch()">生成批次</button>
+                    <div class="form-group">
+                        <label>最大并发数</label>
+                        <input type="number" id="cfgMaxConcurrencyCap">
+                    </div>
+                    <div class="form-group">
+                        <label>初始并发数</label>
+                        <input type="number" id="cfgInitConcurrency">
+                    </div>
+                    <div class="form-group">
+                        <label>控制周期(秒)</label>
+                        <input type="number" id="cfgControlPeriodSec">
+                    </div>
+                    <div class="form-group">
+                        <label>统计窗口(秒)</label>
+                        <input type="number" id="cfgStatWindowSec">
+                    </div>
+                    <div class="form-group">
+                        <label>坐席数量</label>
+                        <input type="number" id="cfgAgents">
+                    </div>
+                    <div class="form-group">
+                        <label>预留坐席</label>
+                        <input type="number" id="cfgReserveAgents">
+                    </div>
+                    <div class="form-group">
+                        <label>外呼比例 α</label>
+                        <input type="number" step="0.1" id="cfgAlpha">
+                    </div>
+                    <div class="form-group">
+                        <label>延迟系数 K</label>
+                        <input type="number" step="0.1" id="cfgK">
+                    </div>
+                    <div class="form-group">
+                        <label>执行轮次</label>
+                        <input type="number" id="rounds" required>
+                    </div>
                 </div>
+                <div class="form-group" style="margin-top:10px">
+                    <label>选择批次</label>
+                    <div style="display:flex;gap:6px">
+                        <select id="batchId" required onmousedown="loadBatches()" style="flex:1"></select>
+                        <button type="button" onclick="loadBatches()" class="secondary" style="margin-top:0;width:auto;padding:6px 10px">刷新</button>
+                    </div>
+                </div>
+                <button type="submit" id="runBtn" style="margin-top:12px;width:100%">启动模拟</button>
+            </form>
+        </div>
+
+        <div class="panel form-panel">
+            <h2>批量生成客户数据</h2>
+            <div class="form-group">
+                <label>批次名字</label>
+                <input type="text" id="batchName" placeholder="例如：测试批次1">
+            </div>
+            <div class="form-group">
+                <label>生成数量</label>
+                <input type="number" id="batchCount" placeholder="100" min="1">
+            </div>
+            <h3>客户数据范围</h3>
+            <div class="range-row"><label>接通率范围</label><input type="number" step="0.01" id="connectRoteMin" placeholder="min"><input type="number" step="0.01" id="connectRoteMax" placeholder="max"></div>
+            <div class="range-row"><label>转人工率范围</label><input type="number" step="0.01" id="transferRoteMin" placeholder="min"><input type="number" step="0.01" id="transferRoteMax" placeholder="max"></div>
+            <div class="range-row"><label>振铃时间(s)</label><input type="number" step="0.01" id="ringTimeMin" placeholder="min"><input type="number" step="0.01" id="ringTimeMax" placeholder="max"></div>
+            <div class="range-row"><label>机器人时间(s)</label><input type="number" step="0.01" id="robotTimeMin" placeholder="min"><input type="number" step="0.01" id="robotTimeMax" placeholder="max"></div>
+            <div class="range-row"><label>排队时间(s)</label><input type="number" step="0.01" id="queueTimeMin" placeholder="min"><input type="number" step="0.01" id="queueTimeMax" placeholder="max"></div>
+            <div class="range-row"><label>通话时间(s)</label><input type="number" step="0.01" id="talkTimeMin" placeholder="min"><input type="number" step="0.01" id="talkTimeMax" placeholder="max"></div>
+            <button type="button" id="genBatchBtn" onclick="generateBatch()" style="margin-top:10px;width:100%">生成批次</button>
+        </div>
+    </div>
+
+    <!-- 主体内容区域 -->
+    <div class="main-content">
+        <!-- 左侧模拟列表 -->
+        <div class="sidebar panel">
+            <h2 style="padding:12px 12px 0">模拟记录</h2>
+            <div id="simulationList" class="simulation-list">
+                <div style="padding:12px;color:#999;font-size:13px">加载中...</div>
             </div>
         </div>
 
-        <div class="panel">
-            <div class="section">
-                <div class="output-header">
-                    <h2>并发结果</h2>
-                    <button type="button" onclick="clearOutput()">Clear</button>
+        <!-- 右侧图表区域 -->
+        <div class="chart-area">
+            <!-- 标签页 -->
+            <div class="tabs">
+                <div class="tab active" data-tab="chart" onclick="switchTab('chart')">多指标曲线</div>
+                <div class="tab" data-tab="gantt" onclick="switchTab('gantt')">坐席甘特图</div>
+                <div class="tab" data-tab="summary" onclick="switchTab('summary')">汇总统计</div>
+                <div class="tab" data-tab="params" onclick="switchTab('params')">模拟参数</div>
+            </div>
+
+            <!-- 多指标曲线 -->
+            <div id="tab-chart" class="tab-content active">
+                <div id="mainChart" class="chart-container"></div>
+            </div>
+
+            <!-- 坐席甘特图 -->
+            <div id="tab-gantt" class="tab-content">
+                <div id="ganttChart" class="gantt-container"></div>
+            </div>
+
+            <!-- 汇总统计 -->
+            <div id="tab-summary" class="tab-content">
+                <div id="summaryContainer">
+                    <div style="color:#999;padding:40px;text-align:center">请选择一个模拟记录查看汇总</div>
+                </div>
+            </div>
+
+            <!-- 模拟参数 -->
+            <div id="tab-params" class="tab-content">
+                <div id="paramsContainer">
+                    <div style="color:#999;padding:40px;text-align:center">请选择一个模拟记录查看参数</div>
+                </div>
+            </div>
+
+            <!-- 日志输出 -->
+            <div class="log-panel">
+                <div class="log-header">
+                    <h3>并发结果</h3>
+                    <button type="button" onclick="clearOutput()" class="secondary" style="padding:4px 10px;font-size:12px">清空</button>
                 </div>
                 <pre id="resultOutput"></pre>
-            </div>
-            <div class="section">
-                <div class="output-header">
-                    <h2>计算过程</h2>
+                <div class="log-header" style="margin-top:8px">
+                    <h3>计算过程</h3>
                 </div>
                 <pre id="logsOutput"></pre>
             </div>
         </div>
     </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/charts.js"></script>
+    <script src="js/app.js"></script>
 </body>
 </html>

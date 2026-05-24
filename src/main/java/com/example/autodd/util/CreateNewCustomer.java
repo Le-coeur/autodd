@@ -154,8 +154,16 @@ public class CreateNewCustomer {
             idx++;
         }
 
-        // 随机打乱客户顺序
+        // 随机打乱客户顺序，使三种类型均匀混合
         Collections.shuffle(customerList);
+        // 按打乱后的顺序重新分配 begin_time / end_time，将混合顺序固化到数据库
+        for (int i = 0; i < customerList.size(); i++) {
+            Customer c = customerList.get(i);
+            Date newBeginTime = new Date(baseDate.getTime() + i * 1000L);
+            long offset = newBeginTime.getTime() - c.getBeginTime().getTime();
+            c.setBeginTime(newBeginTime);
+            c.setEndTime(new Date(c.getEndTime().getTime() + offset));
+        }
 
         if (!customerList.isEmpty()) {
             customerMapper.insertBatch(customerList);

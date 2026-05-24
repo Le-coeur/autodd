@@ -25,6 +25,9 @@ public class Batch {
     /** 该批次的客户数量 */
     private Integer count;
 
+    /** 批次生成参数（JSON格式：接通率范围、通话时间范围等） */
+    private String configJson;
+
     /** 创建时间 */
     private Date createdAt;
 }
