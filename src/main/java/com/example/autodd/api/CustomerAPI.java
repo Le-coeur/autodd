@@ -77,6 +77,9 @@ public class CustomerAPI {
         batch.setBatchId(batchId);
         batch.setBatchName(request.getBatchName());
         batch.setCount(request.getCount());
+        batch.setRingHangupCount(result.getRingHangupCount());
+        batch.setRobotHangupCount(result.getRobotHangupCount());
+        batch.setTalkHangupCount(result.getTalkHangupCount());
         try {
             batch.setConfigJson(new ObjectMapper().writeValueAsString(configMap));
         } catch (JsonProcessingException e) {
@@ -122,6 +125,9 @@ public class CustomerAPI {
         vo.setBatchId(batch.getBatchId());
         vo.setBatchName(batch.getBatchName());
         vo.setCount(batch.getCount());
+        vo.setRingHangupCount(batch.getRingHangupCount());
+        vo.setRobotHangupCount(batch.getRobotHangupCount());
+        vo.setTalkHangupCount(batch.getTalkHangupCount());
 
         if (batch.getConfigJson() != null && !batch.getConfigJson().isEmpty()) {
             try {

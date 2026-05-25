@@ -74,6 +74,9 @@ public class SimulationService {
                 Map<String, Object> batchMap = new LinkedHashMap<>();
                 batchMap.put("batchName", batch.getBatchName());
                 batchMap.put("count", batch.getCount());
+                batchMap.put("ringHangupCount", batch.getRingHangupCount());
+                batchMap.put("robotHangupCount", batch.getRobotHangupCount());
+                batchMap.put("talkHangupCount", batch.getTalkHangupCount());
                 if (batch.getConfigJson() != null && !batch.getConfigJson().isEmpty()) {
                     try {
                         Map<String, Object> config = objectMapper.readValue(batch.getConfigJson(), Map.class);
@@ -274,32 +277,7 @@ public class SimulationService {
             }
         } catch (Exception ignored) {}
 
-        // 查询模拟时长
-        List<SimulationRound> rounds = simulationRoundMapper.selectList(
-                new QueryWrapper<SimulationRound>()
-                        .eq("simulation_id", simulationId)
-                        .orderByAsc("round_idx")
-                        .last("limit 1")
-        );
-        List<SimulationRound> lastRounds = simulationRoundMapper.selectList(
-                new QueryWrapper<SimulationRound>()
-                        .eq("simulation_id", simulationId)
-                        .orderByDesc("round_idx")
-                        .last("limit 1")
-        );
-        if (!rounds.isEmpty() && !lastRounds.isEmpty()) {
-            durationSec = java.time.Duration.between(
-                    rounds.get(0).getSimulatedTime(),
-                    lastRounds.get(0).getSimulatedTime()
-            ).getSeconds();
-        }
-        if (durationSec <= 0) {
-            if (sim.getStartedAt() != null && sim.getEndedAt() != null) {
-                durationSec = java.time.Duration.between(sim.getStartedAt(), sim.getEndedAt()).getSeconds();
-            } else if (sim.getStartedAt() != null) {
-                durationSec = java.time.Duration.between(sim.getStartedAt(), LocalDateTime.now()).getSeconds();
-            }
-        }
+        durationSec = resolveDurationSec(sim);
 
         // 尝试从预计算汇总表读取
         List<SimulationAgentSummary> summaries = simulationAgentSummaryMapper.selectBySimulationId(simulationId);
@@ -328,13 +306,24 @@ public class SimulationService {
             vo.setAgentId(s.getAgentId());
             vo.setTotalBusySec(s.getTotalBusySec());
             vo.setMaxBusySec(s.getMaxBusySec());
-            vo.setMinBusySec(s.getMinBusySec());
             vo.setAvgBusySec(s.getAvgBusySec());
             vo.setTotalFreeSec(s.getTotalFreeSec());
             vo.setMaxFreeSec(s.getMaxFreeSec());
-            vo.setMinFreeSec(s.getMinFreeSec());
             vo.setAvgFreeSec(s.getAvgFreeSec());
             vo.setBusyRate(s.getBusyRate());
+            vo.setCallsHandled(s.getCallsHandled());
+            vo.setFirstResponseSec(s.getFirstResponseSec());
+            vo.setMaxConsecutiveFreeSec(s.getMaxConsecutiveFreeSec());
+            vo.setTransferSuccessRate(s.getTransferSuccessRate());
+            // 格式化时间展示
+            vo.setTotalBusyTime(formatDuration(s.getTotalBusySec()));
+            vo.setMaxBusyTime(formatDuration(s.getMaxBusySec()));
+            vo.setAvgBusyTime(formatDuration(s.getAvgBusySec()));
+            vo.setTotalFreeTime(formatDuration(s.getTotalFreeSec()));
+            vo.setMaxFreeTime(formatDuration(s.getMaxFreeSec()));
+            vo.setAvgFreeTime(formatDuration(s.getAvgFreeSec()));
+            vo.setFirstResponseTime(formatDuration(s.getFirstResponseSec()));
+            vo.setMaxConsecutiveFreeTime(formatDuration(s.getMaxConsecutiveFreeSec()));
             agentList.add(vo);
         }
 
@@ -343,13 +332,22 @@ public class SimulationService {
         if (overall != null) {
             summary.setTotalBusySec(overall.getTotalBusySec());
             summary.setMaxBusySec(overall.getMaxBusySec());
-            summary.setMinBusySec(overall.getMinBusySec());
             summary.setAvgBusySec(overall.getAvgBusySec());
+            summary.setAvgBusySecByAgent(overall.getAvgBusySecByAgent());
             summary.setTotalFreeSec(overall.getTotalFreeSec());
             summary.setMaxFreeSec(overall.getMaxFreeSec());
-            summary.setMinFreeSec(overall.getMinFreeSec());
             summary.setAvgFreeSec(overall.getAvgFreeSec());
+            summary.setAvgFreeSecByAgent(overall.getAvgFreeSecByAgent());
             summary.setBusyRate(overall.getBusyRate());
+            // 格式化整体时间展示
+            summary.setTotalBusyTime(formatDuration(overall.getTotalBusySec()));
+            summary.setMaxBusyTime(formatDuration(overall.getMaxBusySec()));
+            summary.setAvgBusyTime(formatDuration(overall.getAvgBusySec()));
+            summary.setAvgBusyTimeByAgent(formatDuration(overall.getAvgBusySecByAgent()));
+            summary.setTotalFreeTime(formatDuration(overall.getTotalFreeSec()));
+            summary.setMaxFreeTime(formatDuration(overall.getMaxFreeSec()));
+            summary.setAvgFreeTime(formatDuration(overall.getAvgFreeSec()));
+            summary.setAvgFreeTimeByAgent(formatDuration(overall.getAvgFreeSecByAgent()));
         }
 
         return summary;
@@ -377,6 +375,15 @@ public class SimulationService {
             } else {
                 vo.setBusyRate(BigDecimal.ZERO);
             }
+            // Fallback 实时计算暂不提供运营细项，保持兼容
+            vo.setCallsHandled(0);
+            vo.setFirstResponseSec(BigDecimal.ZERO);
+            vo.setMaxConsecutiveFreeSec(BigDecimal.ZERO);
+            vo.setTransferSuccessRate(BigDecimal.ZERO);
+            // 格式化时间展示
+            vo.setTotalBusyTime(formatDuration(vo.getTotalBusySec()));
+            vo.setFirstResponseTime(formatDuration(BigDecimal.ZERO));
+            vo.setMaxConsecutiveFreeTime(formatDuration(BigDecimal.ZERO));
             agentList.add(vo);
         }
         summary.setAgents(agentList);
@@ -401,6 +408,102 @@ public class SimulationService {
     }
 
     /**
+     * 将秒数格式化为易读的时分秒字符串。
+     * <p>规则：
+     * <ul>
+     *   <li>&lt; 60s：39.98s</li>
+     *   <li>&ge; 60s 且 &lt; 3600s：20m1.00s</li>
+     *   <li>&ge; 3600s：1h30m2.31s</li>
+     * </ul>
+     */
+    private static String formatDuration(BigDecimal secondsBd) {
+        if (secondsBd == null) return null;
+        double total = secondsBd.setScale(2, RoundingMode.HALF_UP).doubleValue();
+        if (total < 0) total = 0;
+
+        int hours = (int) (total / 3600);
+        int remaining = (int) (total % 3600);
+        int minutes = remaining / 60;
+        double secs = total - hours * 3600 - minutes * 60;
+        if (secs < 0) secs = 0;
+
+        StringBuilder sb = new StringBuilder();
+        if (hours > 0) {
+            sb.append(hours).append("h");
+        }
+        if (hours > 0 || minutes > 0) {
+            sb.append(minutes).append("m");
+        }
+        sb.append(String.format("%.2f", secs)).append("s");
+        return sb.toString();
+    }
+
+    /**
+     * 统一解析模拟时长（秒）。
+     * 优先使用 simulation_round 首尾 simulated_time 差值；
+     * 其次从 param_json 解析 rounds * controlPeriodSec；
+     * 最后 fallback 到 startedAt ~ endedAt（真实时间，日志标记为估算）。
+     */
+    private long resolveDurationSec(Simulation sim) {
+        Long simulationId = sim.getId();
+        List<SimulationRound> rounds = simulationRoundMapper.selectList(
+                new QueryWrapper<SimulationRound>()
+                        .eq("simulation_id", simulationId)
+                        .orderByAsc("round_idx")
+                        .last("limit 1")
+        );
+        List<SimulationRound> lastRounds = simulationRoundMapper.selectList(
+                new QueryWrapper<SimulationRound>()
+                        .eq("simulation_id", simulationId)
+                        .orderByDesc("round_idx")
+                        .last("limit 1")
+        );
+        if (!rounds.isEmpty() && !lastRounds.isEmpty()) {
+            long sec = java.time.Duration.between(
+                    rounds.get(0).getSimulatedTime(),
+                    lastRounds.get(0).getSimulatedTime()
+            ).getSeconds();
+            if (sec > 0) return sec;
+        }
+
+        // fallback 1: 从 param_json 解析 rounds * controlPeriodSec
+        try {
+            Map<String, Object> params = objectMapper.readValue(sim.getParamJson(), Map.class);
+            Object r = params.get("rounds");
+            Object cp = params.get("controlPeriodSec");
+            if (r instanceof Number && cp instanceof Number) {
+                long val = ((Number) r).longValue() * ((Number) cp).longValue();
+                if (val > 0) return val;
+            }
+        } catch (Exception ignored) {}
+
+        // fallback 2: startedAt ~ endedAt（真实时间）
+        if (sim.getStartedAt() != null && sim.getEndedAt() != null) {
+            log.warn("[SimulationService] simulationId={} 使用真实时间估算时长", simulationId);
+            return java.time.Duration.between(sim.getStartedAt(), sim.getEndedAt()).getSeconds();
+        } else if (sim.getStartedAt() != null) {
+            log.warn("[SimulationService] simulationId={} 使用真实时间估算时长（未结束）", simulationId);
+            return java.time.Duration.between(sim.getStartedAt(), LocalDateTime.now()).getSeconds();
+        }
+
+        return 0;
+    }
+
+    /**
+     * 从 param_json 解析坐席总数。
+     */
+    private int resolveTotalAgents(Simulation sim) {
+        try {
+            Map<String, Object> params = objectMapper.readValue(sim.getParamJson(), Map.class);
+            Object agents = params.get("agents");
+            if (agents instanceof Number) {
+                return ((Number) agents).intValue();
+            }
+        } catch (Exception ignored) {}
+        return 0;
+    }
+
+    /**
      * 预计算坐席汇总统计并写入 simulation_agent_summary。
      */
     private void buildAgentSummary(Long simulationId) {
@@ -422,37 +525,21 @@ public class SimulationService {
         Map<Integer, List<AgentTimeline>> agentMap = timelines.stream()
                 .collect(Collectors.groupingBy(AgentTimeline::getAgentId));
 
-        // 解析参数获取 durationSec 和 totalAgents
-        int totalAgents = 0;
-        long durationSec = 0;
-        try {
-            Map<String, Object> params = objectMapper.readValue(sim.getParamJson(), Map.class);
-            Object agents = params.get("agents");
-            if (agents instanceof Number) {
-                totalAgents = ((Number) agents).intValue();
-            }
-        } catch (Exception ignored) {}
+        int totalAgents = resolveTotalAgents(sim);
+        long durationSec = resolveDurationSec(sim);
 
-        List<SimulationRound> rounds = simulationRoundMapper.selectList(
+        // 获取模拟开始时间（用于计算 firstResponseSec）
+        LocalDateTime simStartTime = null;
+        List<SimulationRound> firstRounds = simulationRoundMapper.selectList(
                 new QueryWrapper<SimulationRound>()
                         .eq("simulation_id", simulationId)
                         .orderByAsc("round_idx")
                         .last("limit 1")
         );
-        List<SimulationRound> lastRounds = simulationRoundMapper.selectList(
-                new QueryWrapper<SimulationRound>()
-                        .eq("simulation_id", simulationId)
-                        .orderByDesc("round_idx")
-                        .last("limit 1")
-        );
-        if (!rounds.isEmpty() && !lastRounds.isEmpty()) {
-            durationSec = java.time.Duration.between(
-                    rounds.get(0).getSimulatedTime(),
-                    lastRounds.get(0).getSimulatedTime()
-            ).getSeconds();
-        }
-        if (durationSec <= 0 && sim.getStartedAt() != null && sim.getEndedAt() != null) {
-            durationSec = java.time.Duration.between(sim.getStartedAt(), sim.getEndedAt()).getSeconds();
+        if (!firstRounds.isEmpty()) {
+            simStartTime = firstRounds.get(0).getSimulatedTime();
+        } else if (sim.getStartedAt() != null) {
+            simStartTime = sim.getStartedAt();
         }
 
         // 先清空旧汇总数据（防止重复）
@@ -463,11 +550,12 @@ public class SimulationService {
         BigDecimal totalBusySecAll = BigDecimal.ZERO;
         BigDecimal totalFreeSecAll = BigDecimal.ZERO;
         BigDecimal maxBusySecAll = BigDecimal.ZERO;
-        BigDecimal minBusySecAll = null;
         BigDecimal maxFreeSecAll = BigDecimal.ZERO;
-        BigDecimal minFreeSecAll = null;
         int busyCountAll = 0;
         int freeCountAll = 0;
+
+        List<BigDecimal> avgBusyList = new ArrayList<>();
+        List<BigDecimal> avgFreeList = new ArrayList<>();
 
         for (Map.Entry<Integer, List<AgentTimeline>> entry : agentMap.entrySet()) {
             Integer agentId = entry.getKey();
@@ -475,13 +563,17 @@ public class SimulationService {
 
             BigDecimal totalBusy = BigDecimal.ZERO;
             BigDecimal maxBusy = BigDecimal.ZERO;
-            BigDecimal minBusy = null;
             int busyCount = 0;
+            int successCount = 0;
 
             BigDecimal totalFree = BigDecimal.ZERO;
             BigDecimal maxFree = BigDecimal.ZERO;
-            BigDecimal minFree = null;
             int freeCount = 0;
+
+            BigDecimal maxConsecutiveFree = BigDecimal.ZERO;
+            BigDecimal currentConsecutiveFree = BigDecimal.ZERO;
+
+            LocalDateTime firstBusyStart = null;
 
             for (AgentTimeline t : list) {
                 long sec = java.time.Duration.between(
@@ -494,14 +586,30 @@ public class SimulationService {
                 if (t.getState() != null && t.getState() == 1) {
                     totalBusy = totalBusy.add(secBd);
                     if (secBd.compareTo(maxBusy) > 0) maxBusy = secBd;
-                    if (minBusy == null || secBd.compareTo(minBusy) < 0) minBusy = secBd;
                     busyCount++;
+
+                    if (firstBusyStart == null) {
+                        firstBusyStart = t.getStartTime();
+                    }
+                    if ("talkHangup".equals(t.getCustomerState())) {
+                        successCount++;
+                    }
+
+                    // 结束连续空闲
+                    if (currentConsecutiveFree.compareTo(maxConsecutiveFree) > 0) {
+                        maxConsecutiveFree = currentConsecutiveFree;
+                    }
+                    currentConsecutiveFree = BigDecimal.ZERO;
                 } else {
                     totalFree = totalFree.add(secBd);
                     if (secBd.compareTo(maxFree) > 0) maxFree = secBd;
-                    if (minFree == null || secBd.compareTo(minFree) < 0) minFree = secBd;
                     freeCount++;
+                    currentConsecutiveFree = currentConsecutiveFree.add(secBd);
                 }
+            }
+            // 最后一段可能是空闲，再比较一次
+            if (currentConsecutiveFree.compareTo(maxConsecutiveFree) > 0) {
+                maxConsecutiveFree = currentConsecutiveFree;
             }
 
             BigDecimal avgBusy = busyCount > 0
@@ -517,29 +625,53 @@ public class SimulationService {
                         .divide(BigDecimal.valueOf(durationSec), 2, RoundingMode.HALF_UP);
             }
 
+            BigDecimal firstResponseSec = BigDecimal.ZERO;
+            if (firstBusyStart != null && simStartTime != null) {
+                long frs = java.time.Duration.between(simStartTime, firstBusyStart).getSeconds();
+                if (frs > 0) {
+                    firstResponseSec = BigDecimal.valueOf(frs).setScale(2, RoundingMode.HALF_UP);
+                }
+            }
+
+            BigDecimal transferRate = busyCount > 0
+                    ? BigDecimal.valueOf(successCount).multiply(BigDecimal.valueOf(100))
+                            .divide(BigDecimal.valueOf(busyCount), 2, RoundingMode.HALF_UP)
+                    : BigDecimal.ZERO;
+
             SimulationAgentSummary sas = new SimulationAgentSummary();
             sas.setSimulationId(simulationId);
             sas.setAgentId(agentId);
             sas.setTotalBusySec(totalBusy.setScale(2, RoundingMode.HALF_UP));
             sas.setMaxBusySec(maxBusy.setScale(2, RoundingMode.HALF_UP));
-            sas.setMinBusySec(minBusy != null ? minBusy.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO);
             sas.setAvgBusySec(avgBusy);
             sas.setTotalFreeSec(totalFree.setScale(2, RoundingMode.HALF_UP));
             sas.setMaxFreeSec(maxFree.setScale(2, RoundingMode.HALF_UP));
-            sas.setMinFreeSec(minFree != null ? minFree.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO);
             sas.setAvgFreeSec(avgFree);
             sas.setBusyRate(rate);
+            sas.setCallsHandled(busyCount);
+            sas.setFirstResponseSec(firstResponseSec);
+            sas.setMaxConsecutiveFreeSec(maxConsecutiveFree.setScale(2, RoundingMode.HALF_UP));
+            sas.setTransferSuccessRate(transferRate);
             simulationAgentSummaryMapper.insert(sas);
 
             totalBusySecAll = totalBusySecAll.add(totalBusy);
             totalFreeSecAll = totalFreeSecAll.add(totalFree);
             if (maxBusy.compareTo(maxBusySecAll) > 0) maxBusySecAll = maxBusy;
-            if (minBusySecAll == null || (minBusy != null && minBusy.compareTo(minBusySecAll) < 0)) minBusySecAll = minBusy;
             if (maxFree.compareTo(maxFreeSecAll) > 0) maxFreeSecAll = maxFree;
-            if (minFreeSecAll == null || (minFree != null && minFree.compareTo(minFreeSecAll) < 0)) minFreeSecAll = minFree;
             busyCountAll += busyCount;
             freeCountAll += freeCount;
+            avgBusyList.add(avgBusy);
+            avgFreeList.add(avgFree);
         }
+
+        BigDecimal avgBusySecByAgent = !avgBusyList.isEmpty()
+                ? avgBusyList.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
+                        .divide(BigDecimal.valueOf(avgBusyList.size()), 2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
+        BigDecimal avgFreeSecByAgent = !avgFreeList.isEmpty()
+                ? avgFreeList.stream().reduce(BigDecimal.ZERO, BigDecimal::add)
+                        .divide(BigDecimal.valueOf(avgFreeList.size()), 2, RoundingMode.HALF_UP)
+                : BigDecimal.ZERO;
 
         // 插入整体汇总
         SimulationAgentSummary overall = new SimulationAgentSummary();
@@ -547,16 +679,16 @@ public class SimulationService {
         overall.setAgentId(null);
         overall.setTotalBusySec(totalBusySecAll.setScale(2, RoundingMode.HALF_UP));
         overall.setMaxBusySec(maxBusySecAll.setScale(2, RoundingMode.HALF_UP));
-        overall.setMinBusySec(minBusySecAll != null ? minBusySecAll.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO);
         overall.setAvgBusySec(busyCountAll > 0
                 ? totalBusySecAll.divide(BigDecimal.valueOf(busyCountAll), 2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO);
+        overall.setAvgBusySecByAgent(avgBusySecByAgent);
         overall.setTotalFreeSec(totalFreeSecAll.setScale(2, RoundingMode.HALF_UP));
         overall.setMaxFreeSec(maxFreeSecAll.setScale(2, RoundingMode.HALF_UP));
-        overall.setMinFreeSec(minFreeSecAll != null ? minFreeSecAll.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO);
         overall.setAvgFreeSec(freeCountAll > 0
                 ? totalFreeSecAll.divide(BigDecimal.valueOf(freeCountAll), 2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO);
+        overall.setAvgFreeSecByAgent(avgFreeSecByAgent);
 
         BigDecimal overallRate = BigDecimal.ZERO;
         if (totalAgents > 0 && durationSec > 0) {

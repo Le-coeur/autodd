@@ -69,27 +69,29 @@ public class SimulationDataCollector {
     }
 
     /**
-     * 结束数据收集，强制 flush 剩余数据，并关闭所有未结束的空闲记录。
+     * 结束数据收集，强制 flush 剩余数据，并关闭所有未结束的时间线记录（空闲+繁忙）。
      *
-     * @param endTime 模拟结束时间（用于补齐未结束的空闲记录）
+     * @param endTime 模拟结束时间（用于补齐未结束的记录）
      */
     public void stop(LocalDateTime endTime) {
         flushRounds();
-        // 关闭当前模拟所有未结束的空闲记录
+        // 关闭当前模拟所有未结束的时间线记录（state=0 和 state=1）
         if (currentSimulationId != null && endTime != null) {
             try {
-                List<AgentTimeline> openFreeList = agentTimelineMapper.selectList(
-                        new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<AgentTimeline>()
-                                .eq("simulation_id", currentSimulationId)
-                                .eq("state", 0)
-                                .isNull("end_time")
-                );
-                for (AgentTimeline free : openFreeList) {
-                    free.setEndTime(endTime);
-                    agentTimelineMapper.updateById(free);
+                for (int state : new int[]{0, 1}) {
+                    List<AgentTimeline> openList = agentTimelineMapper.selectList(
+                            new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<AgentTimeline>()
+                                    .eq("simulation_id", currentSimulationId)
+                                    .eq("state", state)
+                                    .isNull("end_time")
+                    );
+                    for (AgentTimeline record : openList) {
+                        record.setEndTime(endTime);
+                        agentTimelineMapper.updateById(record);
+                    }
                 }
             } catch (Exception e) {
-                log.error("[SimulationDataCollector] 关闭未结束空闲记录失败", e);
+                log.error("[SimulationDataCollector] 关闭未结束时间线记录失败", e);
             }
         }
         this.currentSimulationId = null;

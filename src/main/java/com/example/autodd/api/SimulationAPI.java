@@ -115,6 +115,9 @@ public class SimulationAPI {
                 if (batchMap != null) {
                     batchVo.setBatchName(parseString(batchMap.get("batchName")));
                     batchVo.setCount(parseInt(batchMap.get("count")));
+                    batchVo.setRingHangupCount(parseInt(batchMap.get("ringHangupCount")));
+                    batchVo.setRobotHangupCount(parseInt(batchMap.get("robotHangupCount")));
+                    batchVo.setTalkHangupCount(parseInt(batchMap.get("talkHangupCount")));
                     batchVo.setConnectRateMin(parseDouble(batchMap.get("connectRateMin")));
                     batchVo.setConnectRateMax(parseDouble(batchMap.get("connectRateMax")));
                     batchVo.setTransferRateMin(parseDouble(batchMap.get("transferRateMin")));

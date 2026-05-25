@@ -23,15 +23,23 @@ public class SimulationAgentSummary {
 
     private BigDecimal totalBusySec;
     private BigDecimal maxBusySec;
-    private BigDecimal minBusySec;
     private BigDecimal avgBusySec;
 
     private BigDecimal totalFreeSec;
     private BigDecimal maxFreeSec;
-    private BigDecimal minFreeSec;
     private BigDecimal avgFreeSec;
 
     private BigDecimal busyRate;       // 百分比 0-100
+
+    // 运营指标（agentId != null 时有效；整体汇总时部分字段复用为平均值）
+    private Integer callsHandled;
+    private BigDecimal firstResponseSec;
+    private BigDecimal maxConsecutiveFreeSec;
+    private BigDecimal transferSuccessRate;
+
+    // 整体汇总特有：各坐席平均通话/空闲时长的算术平均
+    private BigDecimal avgBusySecByAgent;
+    private BigDecimal avgFreeSecByAgent;
 
     private LocalDateTime createdAt;
 }

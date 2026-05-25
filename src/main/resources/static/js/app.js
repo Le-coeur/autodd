@@ -174,6 +174,9 @@ function renderSimulationDetail(data) {
         html += '<tr style="background:#f0f0f0"><th style="padding:8px;text-align:left;width:50%">参数</th><th style="padding:8px;text-align:left">值</th></tr>';
         html += `<tr style="border-bottom:1px solid #f0f0f0"><td style="padding:8px;color:#666">批次名称</td><td style="padding:8px;font-weight:500">${data.batch.batchName || '-'}</td></tr>`;
         html += `<tr style="border-bottom:1px solid #f0f0f0"><td style="padding:8px;color:#666">客户数量</td><td style="padding:8px;font-weight:500">${data.batch.count !== null ? data.batch.count : '-'}</td></tr>`;
+        html += `<tr style="border-bottom:1px solid #f0f0f0"><td style="padding:8px;color:#666">振铃挂断</td><td style="padding:8px;font-weight:500">${data.batch.ringHangupCount !== null ? data.batch.ringHangupCount : '-'}</td></tr>`;
+        html += `<tr style="border-bottom:1px solid #f0f0f0"><td style="padding:8px;color:#666">机器人挂断</td><td style="padding:8px;font-weight:500">${data.batch.robotHangupCount !== null ? data.batch.robotHangupCount : '-'}</td></tr>`;
+        html += `<tr style="border-bottom:1px solid #f0f0f0"><td style="padding:8px;color:#666">人工通话挂断</td><td style="padding:8px;font-weight:500">${data.batch.talkHangupCount !== null ? data.batch.talkHangupCount : '-'}</td></tr>`;
 
         const rangeRows = [
             ['接通率范围', data.batch.connectRateMin, data.batch.connectRateMax],
@@ -203,17 +206,22 @@ function renderSummary(summary) {
         return;
     }
     const fmt = (v) => v !== undefined && v !== null ? parseFloat(v).toFixed(2) : '0.00';
+    // 优先使用后端已格式化的时间字符串，无则 fallback 到秒数
+    const fmtTime = (timeVal, secVal) => {
+        if (timeVal !== undefined && timeVal !== null) return timeVal;
+        return fmt(secVal) + 's';
+    };
     const busyRate = fmt(summary.busyRate);
 
     let html = '<div class="summary-cards">';
-    html += `<div class="summary-card"><div class="value">${fmt(summary.minFreeSec)}s</div><div class="label">最短空闲时间</div></div>`;
-    html += `<div class="summary-card"><div class="value">${fmt(summary.maxFreeSec)}s</div><div class="label">最长空闲时间</div></div>`;
-    html += `<div class="summary-card"><div class="value">${fmt(summary.totalFreeSec)}s</div><div class="label">总空闲时间</div></div>`;
-    html += `<div class="summary-card"><div class="value">${fmt(summary.avgFreeSec)}s</div><div class="label">平均空闲时间</div></div>`;
-    html += `<div class="summary-card"><div class="value">${fmt(summary.minBusySec)}s</div><div class="label">最短忙线时间</div></div>`;
-    html += `<div class="summary-card"><div class="value">${fmt(summary.maxBusySec)}s</div><div class="label">最长忙线时间</div></div>`;
-    html += `<div class="summary-card"><div class="value">${fmt(summary.totalBusySec)}s</div><div class="label">总忙线时间</div></div>`;
-    html += `<div class="summary-card"><div class="value">${fmt(summary.avgBusySec)}s</div><div class="label">平均忙线时间</div></div>`;
+    html += `<div class="summary-card"><div class="value">${fmtTime(summary.maxFreeTime, summary.maxFreeSec)}</div><div class="label">最长空闲时间</div></div>`;
+    html += `<div class="summary-card"><div class="value">${fmtTime(summary.totalFreeTime, summary.totalFreeSec)}</div><div class="label">总空闲时间</div></div>`;
+    html += `<div class="summary-card"><div class="value">${fmtTime(summary.avgFreeTime, summary.avgFreeSec)}</div><div class="label">平均空闲时间</div></div>`;
+    html += `<div class="summary-card"><div class="value">${fmtTime(summary.avgFreeTimeByAgent, summary.avgFreeSecByAgent)}</div><div class="label">平均空闲时间(按坐席)</div></div>`;
+    html += `<div class="summary-card"><div class="value">${fmtTime(summary.maxBusyTime, summary.maxBusySec)}</div><div class="label">最长忙线时间</div></div>`;
+    html += `<div class="summary-card"><div class="value">${fmtTime(summary.totalBusyTime, summary.totalBusySec)}</div><div class="label">总忙线时间</div></div>`;
+    html += `<div class="summary-card"><div class="value">${fmtTime(summary.avgBusyTime, summary.avgBusySec)}</div><div class="label">平均忙线时间</div></div>`;
+    html += `<div class="summary-card"><div class="value">${fmtTime(summary.avgBusyTimeByAgent, summary.avgBusySecByAgent)}</div><div class="label">平均忙线时间(按坐席)</div></div>`;
     html += `<div class="summary-card"><div class="value">${busyRate}%</div><div class="label">忙线率</div></div>`;
     html += '</div>';
 
@@ -222,28 +230,32 @@ function renderSummary(summary) {
         html += '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px;min-width:800px">';
         html += '<tr style="background:#f0f0f0">';
         html += '<th style="padding:8px;text-align:left">坐席编号</th>';
-        html += '<th style="padding:8px;text-align:right">最短空闲</th>';
-        html += '<th style="padding:8px;text-align:right">最长空闲</th>';
-        html += '<th style="padding:8px;text-align:right">总空闲</th>';
-        html += '<th style="padding:8px;text-align:right">平均空闲</th>';
-        html += '<th style="padding:8px;text-align:right">最短忙线</th>';
-        html += '<th style="padding:8px;text-align:right">最长忙线</th>';
         html += '<th style="padding:8px;text-align:right">总忙线</th>';
+        html += '<th style="padding:8px;text-align:right">最长忙线</th>';
         html += '<th style="padding:8px;text-align:right">平均忙线</th>';
+        html += '<th style="padding:8px;text-align:right">总空闲</th>';
+        html += '<th style="padding:8px;text-align:right">最长空闲</th>';
+        html += '<th style="padding:8px;text-align:right">平均空闲</th>';
         html += '<th style="padding:8px;text-align:right">忙线率</th>';
+        html += '<th style="padding:8px;text-align:right">服务客户数</th>';
+        html += '<th style="padding:8px;text-align:right">首次响应等待</th>';
+        html += '<th style="padding:8px;text-align:right">最大连续空闲</th>';
+        html += '<th style="padding:8px;text-align:right">转人工成功率</th>';
         html += '</tr>';
         for (const agent of summary.agents) {
             html += `<tr style="border-bottom:1px solid #f0f0f0">`;
             html += `<td style="padding:8px">坐席 ${agent.agentId}</td>`;
-            html += `<td style="padding:8px;text-align:right">${fmt(agent.minFreeSec)}s</td>`;
-            html += `<td style="padding:8px;text-align:right">${fmt(agent.maxFreeSec)}s</td>`;
-            html += `<td style="padding:8px;text-align:right">${fmt(agent.totalFreeSec)}s</td>`;
-            html += `<td style="padding:8px;text-align:right">${fmt(agent.avgFreeSec)}s</td>`;
-            html += `<td style="padding:8px;text-align:right">${fmt(agent.minBusySec)}s</td>`;
-            html += `<td style="padding:8px;text-align:right">${fmt(agent.maxBusySec)}s</td>`;
-            html += `<td style="padding:8px;text-align:right">${fmt(agent.totalBusySec)}s</td>`;
-            html += `<td style="padding:8px;text-align:right">${fmt(agent.avgBusySec)}s</td>`;
+            html += `<td style="padding:8px;text-align:right">${fmtTime(agent.totalBusyTime, agent.totalBusySec)}</td>`;
+            html += `<td style="padding:8px;text-align:right">${fmtTime(agent.maxBusyTime, agent.maxBusySec)}</td>`;
+            html += `<td style="padding:8px;text-align:right">${fmtTime(agent.avgBusyTime, agent.avgBusySec)}</td>`;
+            html += `<td style="padding:8px;text-align:right">${fmtTime(agent.totalFreeTime, agent.totalFreeSec)}</td>`;
+            html += `<td style="padding:8px;text-align:right">${fmtTime(agent.maxFreeTime, agent.maxFreeSec)}</td>`;
+            html += `<td style="padding:8px;text-align:right">${fmtTime(agent.avgFreeTime, agent.avgFreeSec)}</td>`;
             html += `<td style="padding:8px;text-align:right">${fmt(agent.busyRate)}%</td>`;
+            html += `<td style="padding:8px;text-align:right">${agent.callsHandled !== undefined && agent.callsHandled !== null ? agent.callsHandled : '-'}</td>`;
+            html += `<td style="padding:8px;text-align:right">${fmtTime(agent.firstResponseTime, agent.firstResponseSec)}</td>`;
+            html += `<td style="padding:8px;text-align:right">${fmtTime(agent.maxConsecutiveFreeTime, agent.maxConsecutiveFreeSec)}</td>`;
+            html += `<td style="padding:8px;text-align:right">${fmt(agent.transferSuccessRate)}%</td>`;
             html += `</tr>`;
         }
         html += '</table></div>';

@@ -3,7 +3,7 @@ package com.example.autodd.dto;
 import lombok.Data;
 
 /**
- * 批次详情视图对象：包含批次基本信息和生成参数。
+ * 批次详情视图对象：包含批次基本信息、生成参数及结果统计。
  */
 @Data
 public class BatchDetailVO {
@@ -11,6 +11,11 @@ public class BatchDetailVO {
     private Long batchId;
     private String batchName;
     private Integer count;
+
+    // 生成结果统计
+    private Integer ringHangupCount;
+    private Integer robotHangupCount;
+    private Integer talkHangupCount;
 
     // 接通率范围
     private Double connectRateMin;
